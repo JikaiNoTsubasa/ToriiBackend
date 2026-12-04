@@ -45,6 +45,8 @@ try
     builder.Services.AddScoped<ProfileManager>();
     builder.Services.AddScoped<NotificationManager>();
     builder.Services.AddScoped<AccountRequestManager>();
+    builder.Services.AddScoped<ProjectCategoryManager>();
+    builder.Services.AddScoped<ProjectManager>();
 
     // --- Singpass (FAPI 2.0): sign-in attempts are kept in memory ---
     builder.Services.AddMemoryCache();

@@ -52,7 +52,8 @@ Migrations live in `Torii.Api/Migrations` (`InitialCreate`, `AddUserRole`,
 `AddedAccountType`, `AddTicket`, `AddedCustomers`, `AddTicketChannels`, `AddedTicketTitle`,
 `AddTicketEdges`, `AddTicketMessages`, `ReleaseDeletedUserEmails`, `AddTicketCreator`,
 `AddChannelStatus`, `AddMessageForward`, `AddChannelFilesAndActivities`, `AddUserAvatar`,
-`AddTicketTypeAndPriority`, `AddAccountApproval`, `AddSingpass`, `AddInternalThreads`):
+`AddTicketTypeAndPriority`, `AddAccountApproval`, `AddSingpass`, `AddInternalThreads`,
+`AddProjects`):
 
 ```bash
 cd Torii.Api
