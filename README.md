@@ -53,7 +53,7 @@ Migrations live in `Torii.Api/Migrations` (`InitialCreate`, `AddUserRole`,
 `AddTicketEdges`, `AddTicketMessages`, `ReleaseDeletedUserEmails`, `AddTicketCreator`,
 `AddChannelStatus`, `AddMessageForward`, `AddChannelFilesAndActivities`, `AddUserAvatar`,
 `AddTicketTypeAndPriority`, `AddAccountApproval`, `AddSingpass`, `AddInternalThreads`,
-`AddProjects`):
+`AddProjects`, `AddCustomerProjectsEnabled`):
 
 ```bash
 cd Torii.Api
@@ -328,10 +328,10 @@ Deleting a customer is a soft delete (`IsDeleted`, `DeletedAt`, `DeletedById`); 
 
 | Method | Route                                        | Description                          |
 |--------|----------------------------------------------|--------------------------------------|
-| GET    | `/api/admin/customers`                       | List (name, member count)            |
-| POST   | `/api/admin/customers`                       | Create `{ name }`                    |
+| GET    | `/api/admin/customers`                       | List (name, projects flag, member count) |
+| POST   | `/api/admin/customers`                       | Create `{ name, projectsEnabled }`   |
 | GET    | `/api/admin/customers/{id}`                  | Details + members                    |
-| PUT    | `/api/admin/customers/{id}`                  | Rename `{ name }`                    |
+| PUT    | `/api/admin/customers/{id}`                  | Update `{ name, projectsEnabled }` (`projectsEnabled` = Projects feature flag: members see the Projects menu and the projects API only exposes customers that have it) |
 | DELETE | `/api/admin/customers/{id}`                  | Delete (soft delete)                 |
 | POST   | `/api/admin/customers/{id}/members`          | Add a member `{ userId }` (409 if already a member) |
 | DELETE | `/api/admin/customers/{id}/members/{userId}` | Remove a member                      |

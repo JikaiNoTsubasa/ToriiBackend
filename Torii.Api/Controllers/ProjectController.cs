@@ -33,6 +33,11 @@ public class ProjectController(ProjectManager projects) : ToriController
 
     private static T[]? NullIfEmpty<T>(T[]? values) => values is { Length: > 0 } ? values : null;
 
+    /// <summary>Whether the Projects feature is enabled for the signed-in user (one of their customers has it).</summary>
+    [HttpGet("access")]
+    public async Task<ActionResult<ProjectAccessDto>> Access(CancellationToken ct)
+        => Ok(new ProjectAccessDto(await projects.IsEnabledForAsync(CurrentUserId, ct)));
+
     /// <summary>Choices of the project form: the user's customers and the categories.</summary>
     [HttpGet("options")]
     public async Task<ActionResult<ProjectOptionsDto>> Options(CancellationToken ct)

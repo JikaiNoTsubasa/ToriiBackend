@@ -18,11 +18,21 @@ public class ProjectManager(ToriiDbContext db, ProjectCategoryManager categories
 
     /// <summary>
     /// Visibility rule, to reuse for every project access: a live project is visible if the
-    /// user is a member of its (live) customer.
+    /// user is a member of its (live) customer and that customer has the Projects feature enabled.
     /// </summary>
     public IQueryable<Project> QueryVisibleTo(long userId) =>
         _dbContext.Projects.Where(p =>
-            !p.IsDeleted && !p.Customer.IsDeleted && p.Customer.Members.Any(u => u.Id == userId));
+            !p.IsDeleted && !p.Customer.IsDeleted && p.Customer.ProjectsEnabled
+            && p.Customer.Members.Any(u => u.Id == userId));
+
+    /// <summary>Live customers of the user that have the Projects feature enabled.</summary>
+    private IQueryable<Customer> ProjectCustomersOf(long userId) =>
+        _dbContext.Customers.Where(c =>
+            !c.IsDeleted && c.ProjectsEnabled && c.Members.Any(u => u.Id == userId));
+
+    /// <summary>Whether the Projects feature is enabled for at least one of the user's customers.</summary>
+    public Task<bool> IsEnabledForAsync(long userId, CancellationToken ct = default)
+        => ProjectCustomersOf(userId).AnyAsync(ct);
 
     /// <summary>One page of the projects visible to the user (newest first by default).</summary>
     public async Task<PagedResult<ProjectDto>> ListVisibleAsync(
@@ -100,9 +110,8 @@ public class ProjectManager(ToriiDbContext db, ProjectCategoryManager categories
     /// <summary>The user's customers and the live categories, for the project form.</summary>
     public async Task<ProjectOptionsDto> GetOptionsAsync(long userId, CancellationToken ct = default)
     {
-        var customers = await _dbContext.Customers
+        var customers = await ProjectCustomersOf(userId)
             .AsNoTracking()
-            .Where(c => !c.IsDeleted && c.Members.Any(u => u.Id == userId))
             .OrderBy(c => c.Name)
             .Select(c => new CustomerRefDto(c.Id, c.Name))
             .ToListAsync(ct);
@@ -115,10 +124,9 @@ public class ProjectManager(ToriiDbContext db, ProjectCategoryManager categories
     {
         var name = NormalizeName(request.Name);
 
-        var isMember = await _dbContext.Customers.AnyAsync(c =>
-            c.Id == request.CustomerId && !c.IsDeleted && c.Members.Any(u => u.Id == userId), ct);
+        var isMember = await ProjectCustomersOf(userId).AnyAsync(c => c.Id == request.CustomerId, ct);
         if (!isMember)
-            throw new ForbiddenException("You can only create projects for your own customers.");
+            throw new ForbiddenException("You can only create projects for your own customers with projects enabled.");
         await EnsureCategoryAsync(request.CategoryId, ct);
 
         var project = new Project

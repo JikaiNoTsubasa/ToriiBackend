@@ -26,8 +26,8 @@ public class AdminCustomerController(CustomerManager customers) : ToriController
     }
 
     [HttpPut("{id:long}")]
-    public async Task<ActionResult<CustomerDetailDto>> Rename(long id, CustomerUpsertRequest request, CancellationToken ct)
-        => Ok(await customers.RenameAsync(id, request, CurrentUserId, ct));
+    public async Task<ActionResult<CustomerDetailDto>> Update(long id, CustomerUpsertRequest request, CancellationToken ct)
+        => Ok(await customers.UpdateAsync(id, request, CurrentUserId, ct));
 
     [HttpDelete("{id:long}")]
     public async Task<IActionResult> Delete(long id, CancellationToken ct)

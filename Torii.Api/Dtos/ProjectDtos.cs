@@ -67,3 +67,6 @@ public record CreateProjectRequest(
 public record UpdateProjectRequest(
     [Required, MaxLength(200)] string Name,
     [Range(1, long.MaxValue)] long CategoryId);
+
+/// <summary>Whether the Projects feature is enabled for the user (one of their customers has the flag).</summary>
+public record ProjectAccessDto(bool Enabled);

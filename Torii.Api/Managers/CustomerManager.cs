@@ -18,7 +18,7 @@ public class CustomerManager(ToriiDbContext db) : ToriManager(db)
         => await Active
             .AsNoTracking()
             .OrderBy(c => c.Name)
-            .Select(c => new CustomerListItemDto(c.Id, c.Name, c.Members.Count, c.CreatedAt))
+            .Select(c => new CustomerListItemDto(c.Id, c.Name, c.ProjectsEnabled, c.Members.Count, c.CreatedAt))
             .ToListAsync(ct);
 
     public async Task<CustomerDetailDto> GetAsync(long id, CancellationToken ct = default)
@@ -37,6 +37,7 @@ public class CustomerManager(ToriiDbContext db) : ToriManager(db)
         var customer = new Customer
         {
             Name = NormalizeName(request.Name),
+            ProjectsEnabled = request.ProjectsEnabled,
             CreatedById = actorId,
             UpdatedAt = null,
         };
@@ -46,10 +47,11 @@ public class CustomerManager(ToriiDbContext db) : ToriManager(db)
         return ToDetail(customer);
     }
 
-    public async Task<CustomerDetailDto> RenameAsync(long id, CustomerUpsertRequest request, long actorId, CancellationToken ct = default)
+    public async Task<CustomerDetailDto> UpdateAsync(long id, CustomerUpsertRequest request, long actorId, CancellationToken ct = default)
     {
         var customer = await FindTrackedAsync(id, ct);
         customer.Name = NormalizeName(request.Name);
+        customer.ProjectsEnabled = request.ProjectsEnabled;
         Touch(customer, actorId);
         await _dbContext.SaveChangesAsync(ct);
 
@@ -119,6 +121,7 @@ public class CustomerManager(ToriiDbContext db) : ToriManager(db)
     private static CustomerDetailDto ToDetail(Customer customer) => new(
         customer.Id,
         customer.Name,
+        customer.ProjectsEnabled,
         customer.CreatedAt,
         customer.UpdatedAt,
         customer.Members.OrderBy(u => u.DisplayName).Select(UserDto.From).ToList());
