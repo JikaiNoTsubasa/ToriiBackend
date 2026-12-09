@@ -20,4 +20,7 @@ public abstract class ToriiException(string message, Exception? innerException =
 
     /// <summary>Optional machine-readable code, for clients reacting to a specific case.</summary>
     public virtual string? Code => null;
+
+    /// <summary>Optional extra ProblemDetails members (name → value), for clients needing figures.</summary>
+    public virtual IReadOnlyDictionary<string, object?>? Extensions => null;
 }

@@ -53,6 +53,9 @@ public sealed class GlobalExceptionHandler(
             problem.Extensions["errors"] = ex.Errors;
         if (ex.Code is not null)
             problem.Extensions["code"] = ex.Code;
+        if (ex.Extensions is not null)
+            foreach (var (name, value) in ex.Extensions)
+                problem.Extensions[name] = value;
 
         return problem;
     }

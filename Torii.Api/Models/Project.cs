@@ -23,4 +23,9 @@ public class Project : Entity
 
     /// <summary>User who created the project.</summary>
     public User CreatedBy { get; set; } = null!;
+
+    /// <summary>Categories of the project's tasks (the defaults are added on creation).</summary>
+    public ICollection<TaskCategory> TaskCategories { get; set; } = [];
+
+    public ICollection<ProjectTask> Tasks { get; set; } = [];
 }

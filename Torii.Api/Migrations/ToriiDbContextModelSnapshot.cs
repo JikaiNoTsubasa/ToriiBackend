@@ -24,6 +24,8 @@ namespace Torii.Api.Migrations
 
             modelBuilder.HasSequence("ProjectCodes");
 
+            modelBuilder.HasSequence("TaskCodes");
+
             modelBuilder.HasSequence("TicketNumbers");
 
             modelBuilder.Entity("CustomerMembers", b =>
@@ -172,6 +174,12 @@ namespace Torii.Api.Migrations
                     b.Property<long?>("LastMessageId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("LastTaskCommentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ProjectTaskId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("ReadAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -194,7 +202,11 @@ namespace Torii.Api.Migrations
 
                     b.HasIndex("LastMessageId");
 
+                    b.HasIndex("LastTaskCommentId");
+
                     b.HasIndex("TicketNumber");
+
+                    b.HasIndex("ProjectTaskId", "ReadAt");
 
                     b.HasIndex("TicketChannelId", "ReadAt");
 
@@ -311,6 +323,112 @@ namespace Torii.Api.Migrations
                         .HasFilter("\"IsDeleted\" = false");
 
                     b.ToTable("ProjectCategories");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.ProjectTask", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("CategoryId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValueSql("next_task_code()");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DeletedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("EstimatedMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<long?>("ParentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ProjectId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("UpdatedById")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CreatedById");
+
+                    b.HasIndex("ParentId");
+
+                    b.HasIndex("ProjectId", "ParentId", "Position");
+
+                    b.ToTable("ProjectTasks", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectTasks_EstimatedMinutes", "\"EstimatedMinutes\" IS NULL OR \"EstimatedMinutes\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.ProjectTaskResponsible", b =>
+                {
+                    b.Property<long>("ProjectTaskId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("AssignedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("AssignedById")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("ProjectTaskId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("ProjectTaskResponsibles");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.RefreshToken", b =>
@@ -446,6 +564,232 @@ namespace Torii.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("StoredFiles");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TaskActivity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("ActorId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<long?>("FromCategoryId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("FromMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("FromParentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("FromStatus")
+                        .HasColumnType("text");
+
+                    b.Property<long>("ProjectTaskId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("TaskFileId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ToCategoryId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("ToMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("ToParentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ToStatus")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long?>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("FromCategoryId");
+
+                    b.HasIndex("FromParentId");
+
+                    b.HasIndex("TaskFileId");
+
+                    b.HasIndex("ToCategoryId");
+
+                    b.HasIndex("ToParentId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("ProjectTaskId", "CreatedAt");
+
+                    b.ToTable("TaskActivities");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TaskCategory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DeletedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("ProjectId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("UpdatedById")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "Name")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.ToTable("TaskCategories");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TaskComment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AuthorId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DeletedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("EditedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("ProjectTaskId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("UpdatedById")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId");
+
+                    b.HasIndex("ProjectTaskId", "CreatedAt");
+
+                    b.ToTable("TaskComments");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TaskFile", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DeletedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("ProjectTaskId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("StoredFileId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("UpdatedById")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectTaskId");
+
+                    b.HasIndex("StoredFileId");
+
+                    b.ToTable("TaskFiles");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.Ticket", b =>
@@ -698,6 +1042,66 @@ namespace Torii.Api.Migrations
                     b.ToTable("TicketMessages");
                 });
 
+            modelBuilder.Entity("Torii.Api.Models.TimeEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DeletedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ProjectTaskId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("UpdatedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly>("WorkDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectTaskId");
+
+                    b.HasIndex("UserId", "WorkDate");
+
+                    b.ToTable("TimeEntries", t =>
+                        {
+                            t.HasCheckConstraint("CK_TimeEntries_Minutes", "\"Minutes\" BETWEEN 1 AND 1440");
+                        });
+                });
+
             modelBuilder.Entity("Torii.Api.Models.User", b =>
                 {
                     b.Property<long>("Id")
@@ -854,6 +1258,16 @@ namespace Torii.Api.Migrations
                         .HasForeignKey("LastMessageId")
                         .OnDelete(DeleteBehavior.Cascade);
 
+                    b.HasOne("Torii.Api.Models.TaskComment", "LastTaskComment")
+                        .WithMany()
+                        .HasForeignKey("LastTaskCommentId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Torii.Api.Models.ProjectTask", "ProjectTask")
+                        .WithMany()
+                        .HasForeignKey("ProjectTaskId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("Torii.Api.Models.TicketChannel", "TicketChannel")
                         .WithMany()
                         .HasForeignKey("TicketChannelId")
@@ -873,6 +1287,10 @@ namespace Torii.Api.Migrations
                     b.Navigation("Actor");
 
                     b.Navigation("LastMessage");
+
+                    b.Navigation("LastTaskComment");
+
+                    b.Navigation("ProjectTask");
 
                     b.Navigation("Ticket");
 
@@ -908,6 +1326,59 @@ namespace Torii.Api.Migrations
                     b.Navigation("Customer");
                 });
 
+            modelBuilder.Entity("Torii.Api.Models.ProjectTask", b =>
+                {
+                    b.HasOne("Torii.Api.Models.TaskCategory", "Category")
+                        .WithMany("Tasks")
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Torii.Api.Models.User", "CreatedBy")
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Torii.Api.Models.ProjectTask", "Parent")
+                        .WithMany("Children")
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Torii.Api.Models.Project", "Project")
+                        .WithMany("Tasks")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Category");
+
+                    b.Navigation("CreatedBy");
+
+                    b.Navigation("Parent");
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.ProjectTaskResponsible", b =>
+                {
+                    b.HasOne("Torii.Api.Models.ProjectTask", "ProjectTask")
+                        .WithMany("Responsibles")
+                        .HasForeignKey("ProjectTaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Torii.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProjectTask");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Torii.Api.Models.RefreshToken", b =>
                 {
                     b.HasOne("Torii.Api.Models.User", "User")
@@ -917,6 +1388,116 @@ namespace Torii.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TaskActivity", b =>
+                {
+                    b.HasOne("Torii.Api.Models.User", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Torii.Api.Models.TaskCategory", "FromCategory")
+                        .WithMany()
+                        .HasForeignKey("FromCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Torii.Api.Models.ProjectTask", "FromParent")
+                        .WithMany()
+                        .HasForeignKey("FromParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Torii.Api.Models.ProjectTask", "ProjectTask")
+                        .WithMany("Activities")
+                        .HasForeignKey("ProjectTaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Torii.Api.Models.TaskFile", "TaskFile")
+                        .WithMany()
+                        .HasForeignKey("TaskFileId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Torii.Api.Models.TaskCategory", "ToCategory")
+                        .WithMany()
+                        .HasForeignKey("ToCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Torii.Api.Models.ProjectTask", "ToParent")
+                        .WithMany()
+                        .HasForeignKey("ToParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Torii.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Actor");
+
+                    b.Navigation("FromCategory");
+
+                    b.Navigation("FromParent");
+
+                    b.Navigation("ProjectTask");
+
+                    b.Navigation("TaskFile");
+
+                    b.Navigation("ToCategory");
+
+                    b.Navigation("ToParent");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TaskCategory", b =>
+                {
+                    b.HasOne("Torii.Api.Models.Project", "Project")
+                        .WithMany("TaskCategories")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TaskComment", b =>
+                {
+                    b.HasOne("Torii.Api.Models.User", "Author")
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Torii.Api.Models.ProjectTask", "ProjectTask")
+                        .WithMany("Comments")
+                        .HasForeignKey("ProjectTaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Author");
+
+                    b.Navigation("ProjectTask");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TaskFile", b =>
+                {
+                    b.HasOne("Torii.Api.Models.ProjectTask", "ProjectTask")
+                        .WithMany("Files")
+                        .HasForeignKey("ProjectTaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Torii.Api.Models.StoredFile", "StoredFile")
+                        .WithMany()
+                        .HasForeignKey("StoredFileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProjectTask");
+
+                    b.Navigation("StoredFile");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.Ticket", b =>
@@ -1011,9 +1592,35 @@ namespace Torii.Api.Migrations
                     b.Navigation("TicketChannel");
                 });
 
+            modelBuilder.Entity("Torii.Api.Models.TimeEntry", b =>
+                {
+                    b.HasOne("Torii.Api.Models.ProjectTask", "ProjectTask")
+                        .WithMany("TimeEntries")
+                        .HasForeignKey("ProjectTaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Torii.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ProjectTask");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Torii.Api.Models.Customer", b =>
                 {
                     b.Navigation("ChannelParticipations");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.Project", b =>
+                {
+                    b.Navigation("TaskCategories");
+
+                    b.Navigation("Tasks");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.ProjectCategory", b =>
@@ -1021,9 +1628,29 @@ namespace Torii.Api.Migrations
                     b.Navigation("Projects");
                 });
 
+            modelBuilder.Entity("Torii.Api.Models.ProjectTask", b =>
+                {
+                    b.Navigation("Activities");
+
+                    b.Navigation("Children");
+
+                    b.Navigation("Comments");
+
+                    b.Navigation("Files");
+
+                    b.Navigation("Responsibles");
+
+                    b.Navigation("TimeEntries");
+                });
+
             modelBuilder.Entity("Torii.Api.Models.StoredFile", b =>
                 {
                     b.Navigation("ChannelLinks");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TaskCategory", b =>
+                {
+                    b.Navigation("Tasks");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.Ticket", b =>

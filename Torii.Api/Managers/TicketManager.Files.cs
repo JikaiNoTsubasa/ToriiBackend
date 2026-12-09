@@ -171,8 +171,8 @@ public partial class TicketManager
                ?? throw NotFoundException.For("File", fileId);
     }
 
-    /// <summary>File name without any path, control characters, or excessive length.</summary>
-    private static string SanitizeFileName(string name)
+    /// <summary>File name without any path, control characters, or excessive length (also used for task files).</summary>
+    internal static string SanitizeFileName(string name)
     {
         var fileName = Path.GetFileName(name.Replace('\\', '/'));
         var cleaned = new string(fileName.Where(c => !char.IsControl(c)).ToArray()).Trim();

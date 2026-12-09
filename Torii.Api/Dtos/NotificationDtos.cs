@@ -9,6 +9,8 @@ namespace Torii.Api.Dtos;
 /// For ACCOUNT_REQUESTED: the ticket fields are null, <see cref="Actor"/> is the requester and
 /// <see cref="Preview"/> their email. <see cref="IsInternal"/>: posted in the internal thread of
 /// the recipient's customer (no counterpart).
+/// For TASK_ASSIGNED / TASK_COMMENTED: the task fields are set, <see cref="Preview"/> is the task
+/// title / an excerpt of the latest comment.
 /// </summary>
 public record NotificationDto(
     long Id,
@@ -23,7 +25,10 @@ public record NotificationDto(
     bool IsInternal,
     int Count,
     DateTime CreatedAt,
-    DateTime? ReadAt);
+    DateTime? ReadAt,
+    string? ProjectCode,
+    string? TaskCode,
+    string? TaskTitle);
 
 /// <summary>Latest notifications (newest first) and the total number of unread ones.</summary>
 public record NotificationListDto(IReadOnlyList<NotificationDto> Items, int UnreadCount);

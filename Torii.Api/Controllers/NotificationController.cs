@@ -36,6 +36,14 @@ public class NotificationController(NotificationManager notifications) : ToriCon
         return NoContent();
     }
 
+    /// <summary>Marks the notifications of a task read (sent when the user views it).</summary>
+    [HttpPost("tasks/{taskCode}/read")]
+    public async Task<IActionResult> MarkTaskRead(string taskCode, CancellationToken ct)
+    {
+        await notifications.MarkTaskReadAsync(CurrentUserId, taskCode, ct);
+        return NoContent();
+    }
+
     [HttpPost("read-all")]
     public async Task<IActionResult> MarkAllRead(CancellationToken ct)
     {
