@@ -196,12 +196,31 @@ in [Out of scope](#out-of-scope) — do not invent it.
   opens its actions in the shared radial menu (as on the tickets; also behind a "…" button; "Change status" opens a second ring of statuses), including **Move to…** (folder picker; a
   subtask moved this way becomes a root task). The board only gets a Folder filter.
 
+### Tasks from tickets
+
+- R36. A **root** task can be linked to one ticket (`ProjectTask.TicketNumber`, optional); a
+  ticket has at most **one live task** (unique filtered index, 409 otherwise — deleting the task
+  frees the ticket). Subtasks are never linked, and a linked task cannot become a subtask (400).
+- R37. The task is created from the ticket details ("Create task") with
+  `POST /api/projects/{code}/tasks` + `ticketNumber`, in a project the user sees (Projects
+  feature enabled) **whose customer takes part in an exchange channel of the ticket** (403
+  otherwise; 404 when the user does not see the ticket). The form is prefilled with the ticket's
+  title.
+- R38. `GET /api/tickets/{number}/task` returns the linked task when the user sees its project,
+  `hasTask` (a task exists, even in a project the user does not see) and, without task, the
+  eligible projects. The ticket details show the link (or "Create task" when there are eligible
+  projects); the task details show the ticket when the user sees it.
+
 ### Time export
 
 - R35. `GET /time-entries/export?from=yyyy-MM-dd&to=yyyy-MM-dd` (both days included, `from ≤
-  to`) returns an `.xlsx` workbook (ClosedXML) of the project's live time entries: a Summary
-  sheet, every entry (date, user, task, path, category, status, hours, minutes, comment), totals
-  per user and per task. The UI offers presets (this / last week, this / last month, this year).
+  to`) returns an `.xlsx` workbook (ClosedXML) with a single sheet: one line per **root task and
+  per day** it has time on in the period (its subtasks' time rolled up): booking date
+  (`dd/MM/yyyy`), code, linked ticket number, title, category, status, estimate (on the task's
+  first line only, so totals stay right) and the time really spent that day, each in hours and
+  in days (1 day = 7 h, `TaskManager.HoursPerDay`); real time is red once the task's cumulated
+  time exceeds its estimate; a total row. Lines are sorted by date, then in the list view order.
+  The UI offers presets (this / last week, this / last month, this year).
 
 ## Data model
 

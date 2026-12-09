@@ -358,6 +358,15 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .WithMany(c => c.Tasks)
                   .HasForeignKey(t => t.CategoryId)
                   .OnDelete(DeleteBehavior.Restrict);
+            // One live task per ticket.
+            entity.Property(t => t.TicketNumber).HasMaxLength(16);
+            entity.HasIndex(t => t.TicketNumber)
+                  .IsUnique()
+                  .HasFilter("\"TicketNumber\" IS NOT NULL AND \"IsDeleted\" = false");
+            entity.HasOne(t => t.Ticket)
+                  .WithMany()
+                  .HasForeignKey(t => t.TicketNumber)
+                  .OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(t => t.FolderId);
             entity.HasOne(t => t.Folder)
                   .WithMany(f => f.Tasks)

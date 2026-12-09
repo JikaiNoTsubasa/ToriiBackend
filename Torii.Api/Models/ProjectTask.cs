@@ -42,6 +42,13 @@ public class ProjectTask : Entity
     public TaskFolder? Folder { get; set; }
 
     /// <summary>
+    /// Ticket this root task was created for (optional; never set on a subtask). A ticket has at
+    /// most one live task (unique index), so a deleted task frees its ticket.
+    /// </summary>
+    public string? TicketNumber { get; set; }
+    public Ticket? Ticket { get; set; }
+
+    /// <summary>
     /// 0-based rank among the live siblings, contiguous. Siblings of a root task are the root
     /// tasks of the same folder.
     /// </summary>

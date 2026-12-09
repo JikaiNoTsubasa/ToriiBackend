@@ -360,9 +360,14 @@ prefix `/api/projects/{projectCode}`, **Bearer**):
 | GET / POST | `/task-folders` | Folders of the list view, flat / create `{ name, parentId }` |
 | PUT / DELETE | `/task-folders/{id}` | Rename / delete (subfolders too; tasks → no folder) |
 | PUT | `/task-folders/{id}/move` | `{ parentId, position }` (400 cycle) |
-| GET | `/time-entries/export?from=&to=` | Excel export (ClosedXML) of the time between two days |
+| GET | `/time-entries/export?from=&to=` | Excel export (ClosedXML): a line per root task and day, estimate vs real time, in hours and days (7 h) |
 
 `POST /api/notifications/tasks/{taskCode}/read` marks a task's notifications read.
+
+A root task can be created from a ticket (`ticketNumber` on creation; one live task per ticket,
+in a project whose customer takes part in the ticket). `GET /api/tickets/{number}/task`
+(`Controllers/TicketTaskController.cs`) returns the linked task, or the projects where one can be
+created.
 
 ## Administration (ADMIN role)
 

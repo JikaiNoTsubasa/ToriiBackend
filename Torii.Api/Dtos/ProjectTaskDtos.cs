@@ -16,6 +16,9 @@ public record TaskCategoryUpsertRequest(
 /// <summary>Minimal task reference (code + title).</summary>
 public record TaskRefDto(string Code, string Title);
 
+/// <summary>Ticket a task was created for (number + title).</summary>
+public record TaskTicketDto(string Number, string Title);
+
 /// <summary>
 /// Task as listed (flat; the client builds the tree from <see cref="ParentId"/> and
 /// <see cref="Position"/>). <see cref="BookedMinutes"/> = time booked on the task itself,
@@ -63,6 +66,7 @@ public record TaskDetailsDto(
     int? RemainingBudgetMinutes,
     TaskRefDto? Parent,
     IReadOnlyList<TaskRefDto> Ancestors,
+    TaskTicketDto? Ticket,
     UserRefDto CreatedBy,
     DateTime CreatedAt,
     DateTime? UpdatedAt,
@@ -70,7 +74,9 @@ public record TaskDetailsDto(
 
 /// <summary>
 /// Task creation, as a root task (in <see cref="FolderId"/>, null = no folder) or under
-/// <see cref="ParentCode"/> (the folder is then ignored).
+/// <see cref="ParentCode"/> (the folder is then ignored). <see cref="TicketNumber"/> links a root
+/// task to a ticket the user sees, when the project's customer takes part in it (one task per
+/// ticket).
 /// </summary>
 public record CreateTaskRequest(
     [Required, MaxLength(200)] string Title,
@@ -80,7 +86,8 @@ public record CreateTaskRequest(
     [Range(1, 1_000_000)] int? EstimatedMinutes,
     IReadOnlyList<long>? ResponsibleIds,
     ProjectTaskStatus Status = ProjectTaskStatus.TODO,
-    long? FolderId = null);
+    long? FolderId = null,
+    string? TicketNumber = null);
 
 /// <summary>
 /// Task update; <see cref="ResponsibleIds"/> replaces the whole set. <see cref="FolderId"/> only
@@ -185,3 +192,25 @@ public record TaskActivityDto(
     TaskRefDto? FromParent,
     TaskRefDto? ToParent,
     string? FileName);
+
+/// <summary>Task linked to a ticket, as shown on the ticket.</summary>
+public record TicketLinkedTaskDto(
+    string ProjectCode,
+    string ProjectName,
+    string Code,
+    string Title,
+    ProjectTaskStatus Status);
+
+/// <summary>Project in which a task can be created for a ticket.</summary>
+public record TicketTaskProjectDto(string Code, string Name, string CustomerName);
+
+/// <summary>
+/// Task side of a ticket. <see cref="Task"/> = the linked task when the user sees its project;
+/// <see cref="HasTask"/> = a task exists (even in a project the user does not see), so no other
+/// one can be created; <see cref="Projects"/> = projects of the user whose customer takes part in
+/// the ticket (empty when a task exists).
+/// </summary>
+public record TicketTaskLinkDto(
+    TicketLinkedTaskDto? Task,
+    bool HasTask,
+    IReadOnlyList<TicketTaskProjectDto> Projects);

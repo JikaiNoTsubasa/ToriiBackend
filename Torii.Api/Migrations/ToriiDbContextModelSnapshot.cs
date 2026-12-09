@@ -383,6 +383,10 @@ namespace Torii.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("TicketNumber")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -406,6 +410,10 @@ namespace Torii.Api.Migrations
                     b.HasIndex("FolderId");
 
                     b.HasIndex("ParentId");
+
+                    b.HasIndex("TicketNumber")
+                        .IsUnique()
+                        .HasFilter("\"TicketNumber\" IS NOT NULL AND \"IsDeleted\" = false");
 
                     b.HasIndex("ProjectId", "ParentId", "Position");
 
@@ -1416,6 +1424,11 @@ namespace Torii.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Torii.Api.Models.Ticket", "Ticket")
+                        .WithMany()
+                        .HasForeignKey("TicketNumber")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Category");
 
                     b.Navigation("CreatedBy");
@@ -1425,6 +1438,8 @@ namespace Torii.Api.Migrations
                     b.Navigation("Parent");
 
                     b.Navigation("Project");
+
+                    b.Navigation("Ticket");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.ProjectTaskResponsible", b =>

@@ -24,6 +24,7 @@ public partial class TaskManager(
     ProjectManager projects,
     TaskCategoryManager categories,
     TaskFolderManager folders,
+    TicketManager tickets,
     IFileStorage storage,
     IOptions<FileStorageOptions> storageOptions,
     NotificationManager notifications) : ToriManager(db)
@@ -75,11 +76,18 @@ public partial class TaskManager(
 
         long? parentId = null;
         long? folderId = null;
+        var ticketNumber = string.IsNullOrWhiteSpace(request.TicketNumber) ? null : request.TicketNumber.Trim();
         if (string.IsNullOrWhiteSpace(request.ParentCode))
         {
             folderId = request.FolderId;
             if (folderId is { } id)
                 await folders.EnsureExistsAsync(project.Id, id, ct);
+            if (ticketNumber is not null)
+                await EnsureTicketLinkableAsync(ticketNumber, project.CustomerId, userId, ct);
+        }
+        else if (ticketNumber is not null)
+        {
+            throw new ValidationException("Only a top-level task can be linked to a ticket.");
         }
         else
         {
@@ -99,6 +107,7 @@ public partial class TaskManager(
             ProjectId = project.Id,
             ParentId = parentId,
             FolderId = folderId,
+            TicketNumber = ticketNumber,
             Position = await SiblingsOf(project.Id, parentId, folderId).CountAsync(ct),
             Title = title,
             Description = description,
@@ -352,6 +361,7 @@ public partial class TaskManager(
                                t.Comments.Count(c => !c.IsDeleted),
                                t.UpdatedAt),
                            t.Description,
+                           t.TicketNumber,
                            CreatedBy = new UserRefDto(t.CreatedBy.Id, t.CreatedBy.DisplayName, t.CreatedBy.AvatarUrl),
                            t.CreatedAt,
                        })
@@ -362,12 +372,13 @@ public partial class TaskManager(
         var r = task.Row;
         var ancestors = tree.AncestorsOf(r.Id).Select(a => new TaskRefDto(a.Code, a.Title)).ToList();
         int? remaining = r.EstimatedMinutes is { } estimate ? estimate - tree.ChildEstimateSum(r.Id) : null;
+        var ticket = task.TicketNumber is { } number ? await VisibleTicketAsync(number, userId, ct) : null;
 
         return new TaskDetailsDto(
             r.Id, r.Code, r.ParentId, r.FolderId, r.Position, r.Title, task.Description, r.Status, r.Category, r.Responsibles,
             r.EstimatedMinutes, tree.Booked(r.Id), tree.RolledUp(r.Id), tree.ChildCount(r.Id),
             tree.DescendantCount(r.Id), r.CommentCount, remaining,
-            ancestors.Count > 0 ? ancestors[^1] : null, ancestors,
+            ancestors.Count > 0 ? ancestors[^1] : null, ancestors, ticket,
             task.CreatedBy, task.CreatedAt, r.UpdatedAt,
             r.Responsibles.Any(u => u.Id == userId));
     }
