@@ -180,6 +180,29 @@ in [Out of scope](#out-of-scope) — do not invent it.
   Viewing a task marks its notifications read
   (`POST /api/notifications/tasks/{taskCode}/read`). The bell links to the task.
 
+### Folders
+
+- R32. A project has folders (`TaskFolder`) to organize its **root tasks** in the list view —
+  organization only (no time, no permission, nothing logged). Folders nest without limit and
+  are ordered among their siblings (`Position`). A root task is in 0 or 1 folder (`FolderId`);
+  a subtask has none and follows its parent (moving a task under another clears its folder).
+  Root tasks are ordered within their folder: the siblings of a root task are the root tasks of
+  the same folder.
+- R33. Deleting a folder soft-deletes its subfolders; their tasks go back to "no folder" (after
+  the tasks already there). A folder cannot be moved into itself or a subfolder (**400**).
+- R34. The list view shows the folders (subfolders first, then their tasks, collapsible, with
+  the task count and summed estimate / rolled-up time), then a "No folder" section. Rows are
+  dragged to reorder / nest / file; a right-click on a task, a folder or the "No folder" header
+  opens its actions in the shared radial menu (as on the tickets; also behind a "…" button; "Change status" opens a second ring of statuses), including **Move to…** (folder picker; a
+  subtask moved this way becomes a root task). The board only gets a Folder filter.
+
+### Time export
+
+- R35. `GET /time-entries/export?from=yyyy-MM-dd&to=yyyy-MM-dd` (both days included, `from ≤
+  to`) returns an `.xlsx` workbook (ClosedXML) of the project's live time entries: a Summary
+  sheet, every entry (date, user, task, path, category, status, hours, minutes, comment), totals
+  per user and per task. The UI offers presets (this / last week, this / last month, this year).
+
 ## Data model
 
 All entities inherit `Entity` unless noted (soft delete + audit fields). Tables in plural.
@@ -297,9 +320,23 @@ new siblings are renumbered in the same transaction.
 | GET | `/tasks/{taskCode}/time-entries` | `TimeEntryDto[]` `{ id, user, workDate, minutes, comment?, createdAt, isMine }`, newest work date first |
 | POST | `/tasks/{taskCode}/time-entries` | `{ workDate, minutes, comment? }` → `TimeBookingResultDto { entry, progress }` (403 not responsible) |
 | PUT | `/tasks/{taskCode}/time-entries/{id}` | same body → `TimeBookingResultDto` (403 not the author) |
+| GET | `/time-entries/export?from=&to=` | `.xlsx` of the project's time between two days (R35) |
 | DELETE | `/tasks/{taskCode}/time-entries/{id}` | `TaskProgressDto` — the task's new progress (403 not the author) |
 
 `progress = { estimatedMinutes?, bookedMinutes, rolledUpBookedMinutes, overBudget }`.
+
+### Folders
+
+| Method | Route | Body / result |
+|---|---|---|
+| GET | `/task-folders` | `TaskFolderDto[]` `{ id, parentId, position, name, taskCount }`, flat |
+| POST | `/task-folders` | `{ name, parentId? }` → `TaskFolderDto` (last among its siblings) |
+| PUT | `/task-folders/{id}` | `{ name }` → `TaskFolderDto` |
+| PUT | `/task-folders/{id}/move` | `{ parentId?, position }` → 204 (400 cycle) |
+| DELETE | `/task-folders/{id}` | 204 (subfolders deleted, tasks → no folder) |
+
+Tasks carry `folderId`; `CreateTaskRequest`, `UpdateTaskRequest` (always send it: `null` = no
+folder) and `MoveTaskRequest` take a `folderId`, used for root tasks only.
 
 ### Discussion, activity, files
 

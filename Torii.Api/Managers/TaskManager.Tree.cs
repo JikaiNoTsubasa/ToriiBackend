@@ -12,7 +12,7 @@ namespace Torii.Api.Managers;
 public partial class TaskManager
 {
     /// <summary>Structure of one live task, enough to walk the tree.</summary>
-    private sealed record TaskNode(long Id, long? ParentId, string Code, string Title, int? EstimatedMinutes);
+    private sealed record TaskNode(long Id, long? ParentId, long? FolderId, string Code, string Title, int? EstimatedMinutes);
 
     /// <summary>
     /// Live tasks of a project with their booked time. Projects are expected to stay below a few
@@ -22,7 +22,7 @@ public partial class TaskManager
     {
         var nodes = await LiveOf(projectId)
             .AsNoTracking()
-            .Select(t => new TaskNode(t.Id, t.ParentId, t.Code, t.Title, t.EstimatedMinutes))
+            .Select(t => new TaskNode(t.Id, t.ParentId, t.FolderId, t.Code, t.Title, t.EstimatedMinutes))
             .ToListAsync(ct);
         var booked = await _dbContext.TimeEntries
             .Where(e => !e.IsDeleted && e.ProjectTask.ProjectId == projectId && !e.ProjectTask.IsDeleted)
@@ -126,10 +126,11 @@ public partial class TaskManager
     }
 
     /// <summary>
-    /// Moves a task under another task of the project (or to the root) at a position among its
-    /// new siblings; old and new siblings are renumbered. 400 when the target parent does not
-    /// exist in the project or is the task itself / one of its descendants; 409 when the task's
-    /// estimate does not fit in the new parent's budget.
+    /// Moves a task under another task of the project, or to the root in a folder (or none), at a
+    /// position among its new siblings; old and new siblings are renumbered. 400 when the target
+    /// parent does not exist in the project or is the task itself / one of its descendants; 409
+    /// when the task's estimate does not fit in the new parent's budget. A subtask leaves its
+    /// folder: it follows its parent.
     /// </summary>
     public async Task MoveAsync(
         string projectCode, string taskCode, MoveTaskRequest request, long userId, CancellationToken ct = default)
@@ -156,15 +157,23 @@ public partial class TaskManager
             }
         }
 
-        var oldParentId = task.ParentId;
-        var newSiblings = await SiblingsAsync(project.Id, newParentId, task.Id, ct);
+        var newFolderId = newParentId is null ? request.FolderId : null;
+        if (newFolderId is { } folderId)
+            await folders.EnsureExistsAsync(project.Id, folderId, ct);
+
+        var (oldParentId, oldFolderId) = (task.ParentId, task.FolderId);
+        var newSiblings = await SiblingsAsync(project.Id, newParentId, newFolderId, task.Id, ct);
         newSiblings.Insert(Math.Min(request.Position, newSiblings.Count), task);
         Renumber(newSiblings);
 
+        if (oldParentId != newParentId || oldFolderId != newFolderId)
+        {
+            Renumber(await SiblingsAsync(project.Id, oldParentId, oldFolderId, task.Id, ct));
+            task.FolderId = newFolderId;
+        }
+
         if (oldParentId != newParentId)
         {
-            Renumber(await SiblingsAsync(project.Id, oldParentId, task.Id, ct));
-
             var now = DateTime.UtcNow;
             task.ParentId = newParentId;
             task.UpdatedAt = now;
@@ -204,15 +213,25 @@ public partial class TaskManager
             task.DeletedAt = now;
             task.DeletedById = userId;
         }
-        Renumber(await SiblingsAsync(project.Id, root.ParentId, root.Id, ct));
+        Renumber(await SiblingsAsync(project.Id, root.ParentId, root.FolderId, root.Id, ct));
 
         await _dbContext.SaveChangesAsync(ct);
     }
 
-    /// <summary>Tracked live children of <paramref name="parentId"/> (null = root), in order, without one task.</summary>
-    private Task<List<ProjectTask>> SiblingsAsync(long projectId, long? parentId, long excludedId, CancellationToken ct)
-        => LiveOf(projectId)
-            .Where(t => t.ParentId == parentId && t.Id != excludedId)
+    /// <summary>
+    /// Live siblings sharing one rank sequence: the children of <paramref name="parentId"/>, or for
+    /// root tasks (<paramref name="parentId"/> null) the ones of <paramref name="folderId"/> (null = no folder).
+    /// </summary>
+    private IQueryable<ProjectTask> SiblingsOf(long projectId, long? parentId, long? folderId)
+        => parentId is null
+            ? LiveOf(projectId).Where(t => t.ParentId == null && t.FolderId == folderId)
+            : LiveOf(projectId).Where(t => t.ParentId == parentId);
+
+    /// <summary>Tracked siblings (see <see cref="SiblingsOf"/>), in order, without one task.</summary>
+    private Task<List<ProjectTask>> SiblingsAsync(
+        long projectId, long? parentId, long? folderId, long excludedId, CancellationToken ct)
+        => SiblingsOf(projectId, parentId, folderId)
+            .Where(t => t.Id != excludedId)
             .OrderBy(t => t.Position).ThenBy(t => t.Id)
             .ToListAsync(ct);
 

@@ -48,6 +48,7 @@ try
     builder.Services.AddScoped<ProjectCategoryManager>();
     builder.Services.AddScoped<ProjectManager>();
     builder.Services.AddScoped<TaskCategoryManager>();
+    builder.Services.AddScoped<TaskFolderManager>();
     builder.Services.AddScoped<TaskManager>();
 
     // --- Singpass (FAPI 2.0): sign-in attempts are kept in memory ---

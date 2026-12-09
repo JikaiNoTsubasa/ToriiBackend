@@ -34,7 +34,17 @@ public class ProjectTask : Entity
     public ProjectTask? Parent { get; set; }
     public ICollection<ProjectTask> Children { get; set; } = [];
 
-    /// <summary>0-based rank among the live siblings, contiguous.</summary>
+    /// <summary>
+    /// Folder of a root task (null = no folder; always null for a subtask, which follows its
+    /// parent). Organization only.
+    /// </summary>
+    public long? FolderId { get; set; }
+    public TaskFolder? Folder { get; set; }
+
+    /// <summary>
+    /// 0-based rank among the live siblings, contiguous. Siblings of a root task are the root
+    /// tasks of the same folder.
+    /// </summary>
     public int Position { get; set; }
 
     public string Title { get; set; } = null!;

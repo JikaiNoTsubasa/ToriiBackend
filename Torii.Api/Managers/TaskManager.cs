@@ -23,6 +23,7 @@ public partial class TaskManager(
     ToriiDbContext db,
     ProjectManager projects,
     TaskCategoryManager categories,
+    TaskFolderManager folders,
     IFileStorage storage,
     IOptions<FileStorageOptions> storageOptions,
     NotificationManager notifications) : ToriManager(db)
@@ -73,7 +74,14 @@ public partial class TaskManager(
         var responsibleIds = await ValidateResponsiblesAsync(project.CustomerId, request.ResponsibleIds, new HashSet<long>(), ct);
 
         long? parentId = null;
-        if (!string.IsNullOrWhiteSpace(request.ParentCode))
+        long? folderId = null;
+        if (string.IsNullOrWhiteSpace(request.ParentCode))
+        {
+            folderId = request.FolderId;
+            if (folderId is { } id)
+                await folders.EnsureExistsAsync(project.Id, id, ct);
+        }
+        else
         {
             var parent = await LiveOf(project.Id)
                              .Where(t => t.Code == request.ParentCode)
@@ -90,7 +98,8 @@ public partial class TaskManager(
         {
             ProjectId = project.Id,
             ParentId = parentId,
-            Position = await LiveOf(project.Id).CountAsync(t => t.ParentId == parentId, ct),
+            FolderId = folderId,
+            Position = await SiblingsOf(project.Id, parentId, folderId).CountAsync(ct),
             Title = title,
             Description = description,
             Status = request.Status,
@@ -133,8 +142,18 @@ public partial class TaskManager(
         var responsibleIds = await ValidateResponsiblesAsync(project.CustomerId, request.ResponsibleIds, current, ct);
         if (request.EstimatedMinutes != task.EstimatedMinutes && request.EstimatedMinutes is { } estimate)
             await EnsureEstimateAllowedAsync(task, estimate, ct);
+        var changesFolder = task.ParentId == null && task.FolderId != request.FolderId;
+        if (changesFolder && request.FolderId is { } folderId)
+            await folders.EnsureExistsAsync(project.Id, folderId, ct);
 
         var now = DateTime.UtcNow;
+        if (changesFolder)
+        {
+            // Last in the new folder; the old folder's tasks close the gap.
+            Renumber(await SiblingsAsync(project.Id, null, task.FolderId, task.Id, ct));
+            task.Position = await SiblingsOf(project.Id, null, request.FolderId).CountAsync(ct);
+            task.FolderId = request.FolderId;
+        }
         SetStatus(task, request.Status, userId, now);
         if (task.CategoryId != request.CategoryId)
         {
@@ -309,7 +328,7 @@ public partial class TaskManager(
             .ToListAsync(ct);
 
         return rows.Select(r => new TaskListItemDto(
-                r.Id, r.Code, r.ParentId, r.Position, r.Title, r.Status, r.Category, r.Responsibles,
+                r.Id, r.Code, r.ParentId, r.FolderId, r.Position, r.Title, r.Status, r.Category, r.Responsibles,
                 r.EstimatedMinutes, tree.Booked(r.Id), tree.RolledUp(r.Id), tree.ChildCount(r.Id),
                 r.CommentCount, r.UpdatedAt))
             .ToList();
@@ -323,7 +342,7 @@ public partial class TaskManager(
                        .Select(t => new
                        {
                            Row = new TaskRow(
-                               t.Id, t.Code, t.ParentId, t.Position, t.Title, t.Status,
+                               t.Id, t.Code, t.ParentId, t.FolderId, t.Position, t.Title, t.Status,
                                new TaskCategoryRefDto(t.CategoryId, t.Category.Name),
                                t.Responsibles
                                    .OrderBy(r => r.User.DisplayName)
@@ -345,7 +364,7 @@ public partial class TaskManager(
         int? remaining = r.EstimatedMinutes is { } estimate ? estimate - tree.ChildEstimateSum(r.Id) : null;
 
         return new TaskDetailsDto(
-            r.Id, r.Code, r.ParentId, r.Position, r.Title, task.Description, r.Status, r.Category, r.Responsibles,
+            r.Id, r.Code, r.ParentId, r.FolderId, r.Position, r.Title, task.Description, r.Status, r.Category, r.Responsibles,
             r.EstimatedMinutes, tree.Booked(r.Id), tree.RolledUp(r.Id), tree.ChildCount(r.Id),
             tree.DescendantCount(r.Id), r.CommentCount, remaining,
             ancestors.Count > 0 ? ancestors[^1] : null, ancestors,
@@ -358,6 +377,7 @@ public partial class TaskManager(
         long Id,
         string Code,
         long? ParentId,
+        long? FolderId,
         int Position,
         string Title,
         ProjectTaskStatus Status,
@@ -371,6 +391,7 @@ public partial class TaskManager(
         t.Id,
         t.Code,
         t.ParentId,
+        t.FolderId,
         t.Position,
         t.Title,
         t.Status,

@@ -64,6 +64,18 @@ public class ProjectTaskController(TaskManager tasks) : ToriController
         return NoContent();
     }
 
+    /// <summary>
+    /// Excel export of the time booked on the project's tasks from <c>from</c> to <c>to</c>
+    /// (<c>yyyy-MM-dd</c>, both included).
+    /// </summary>
+    [HttpGet("time-entries/export")]
+    public async Task<IActionResult> ExportTime(
+        string projectCode, [FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct)
+    {
+        var export = await tasks.ExportTimeAsync(projectCode, from, to, CurrentUserId, ct);
+        return File(export.Content, TaskManager.XlsxContentType, export.FileName);
+    }
+
     [HttpGet("tasks/{taskCode}/time-entries")]
     public async Task<ActionResult<IReadOnlyList<TimeEntryDto>>> TimeEntries(
         string projectCode, string taskCode, CancellationToken ct)

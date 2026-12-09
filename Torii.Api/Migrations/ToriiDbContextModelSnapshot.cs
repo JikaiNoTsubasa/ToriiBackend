@@ -361,6 +361,9 @@ namespace Torii.Api.Migrations
                     b.Property<int?>("EstimatedMinutes")
                         .HasColumnType("integer");
 
+                    b.Property<long?>("FolderId")
+                        .HasColumnType("bigint");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -399,6 +402,8 @@ namespace Torii.Api.Migrations
                         .IsUnique();
 
                     b.HasIndex("CreatedById");
+
+                    b.HasIndex("FolderId");
 
                     b.HasIndex("ParentId");
 
@@ -790,6 +795,61 @@ namespace Torii.Api.Migrations
                     b.HasIndex("StoredFileId");
 
                     b.ToTable("TaskFiles");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TaskFolder", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DeletedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<long?>("ParentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ProjectId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("UpdatedById")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentId");
+
+                    b.HasIndex("ProjectId", "ParentId", "Position");
+
+                    b.ToTable("TaskFolders");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.Ticket", b =>
@@ -1340,6 +1400,11 @@ namespace Torii.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Torii.Api.Models.TaskFolder", "Folder")
+                        .WithMany("Tasks")
+                        .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Torii.Api.Models.ProjectTask", "Parent")
                         .WithMany("Children")
                         .HasForeignKey("ParentId")
@@ -1354,6 +1419,8 @@ namespace Torii.Api.Migrations
                     b.Navigation("Category");
 
                     b.Navigation("CreatedBy");
+
+                    b.Navigation("Folder");
 
                     b.Navigation("Parent");
 
@@ -1500,6 +1567,24 @@ namespace Torii.Api.Migrations
                     b.Navigation("StoredFile");
                 });
 
+            modelBuilder.Entity("Torii.Api.Models.TaskFolder", b =>
+                {
+                    b.HasOne("Torii.Api.Models.TaskFolder", "Parent")
+                        .WithMany("Children")
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Torii.Api.Models.Project", "Project")
+                        .WithMany("TaskFolders")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Parent");
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("Torii.Api.Models.Ticket", b =>
                 {
                     b.HasOne("Torii.Api.Models.User", "CreatedBy")
@@ -1620,6 +1705,8 @@ namespace Torii.Api.Migrations
                 {
                     b.Navigation("TaskCategories");
 
+                    b.Navigation("TaskFolders");
+
                     b.Navigation("Tasks");
                 });
 
@@ -1650,6 +1737,13 @@ namespace Torii.Api.Migrations
 
             modelBuilder.Entity("Torii.Api.Models.TaskCategory", b =>
                 {
+                    b.Navigation("Tasks");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TaskFolder", b =>
+                {
+                    b.Navigation("Children");
+
                     b.Navigation("Tasks");
                 });
 

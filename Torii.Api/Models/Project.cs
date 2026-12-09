@@ -28,4 +28,7 @@ public class Project : Entity
     public ICollection<TaskCategory> TaskCategories { get; set; } = [];
 
     public ICollection<ProjectTask> Tasks { get; set; } = [];
+
+    /// <summary>Folders organizing the root tasks in the list view.</summary>
+    public ICollection<TaskFolder> TaskFolders { get; set; } = [];
 }

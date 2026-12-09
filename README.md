@@ -334,6 +334,7 @@ only responsibles book time.
   to more (409 `TASK_BUDGET_EXCEEDED`, with `remainingBudgetMinutes` or `minimumEstimateMinutes`).
 - **Rolled-up time** (own + descendants) is computed in memory per project
   (`TaskManager.LoadTreeAsync`), never stored.
+- **Folders** (`TaskFolder`, nested, ordered) organize the root tasks in the list view only.
 - Deleting a task soft-deletes its subtree. Assignments and comments notify the responsibles
   (`TASK_ASSIGNED`, `TASK_COMMENTED`, coalesced per task).
 
@@ -356,6 +357,10 @@ prefix `/api/projects/{projectCode}`, **Bearer**):
 | GET | `/tasks/{taskCode}/activities` | History, newest first |
 | GET / POST | `/tasks/{taskCode}/files` | List / upload (multipart `files`) |
 | GET / DELETE | `/tasks/{taskCode}/files/{id}` | Download / remove (uploader only) |
+| GET / POST | `/task-folders` | Folders of the list view, flat / create `{ name, parentId }` |
+| PUT / DELETE | `/task-folders/{id}` | Rename / delete (subfolders too; tasks → no folder) |
+| PUT | `/task-folders/{id}/move` | `{ parentId, position }` (400 cycle) |
+| GET | `/time-entries/export?from=&to=` | Excel export (ClosedXML) of the time between two days |
 
 `POST /api/notifications/tasks/{taskCode}/read` marks a task's notifications read.
 

@@ -25,6 +25,7 @@ public record TaskListItemDto(
     long Id,
     string Code,
     long? ParentId,
+    long? FolderId,
     int Position,
     string Title,
     ProjectTaskStatus Status,
@@ -46,6 +47,7 @@ public record TaskDetailsDto(
     long Id,
     string Code,
     long? ParentId,
+    long? FolderId,
     int Position,
     string Title,
     string? Description,
@@ -66,7 +68,10 @@ public record TaskDetailsDto(
     DateTime? UpdatedAt,
     bool IsResponsible);
 
-/// <summary>Task creation, as a root task or under <see cref="ParentCode"/>.</summary>
+/// <summary>
+/// Task creation, as a root task (in <see cref="FolderId"/>, null = no folder) or under
+/// <see cref="ParentCode"/> (the folder is then ignored).
+/// </summary>
 public record CreateTaskRequest(
     [Required, MaxLength(200)] string Title,
     [MaxLength(100_000)] string? Description,
@@ -74,25 +79,48 @@ public record CreateTaskRequest(
     [Range(1, long.MaxValue)] long CategoryId,
     [Range(1, 1_000_000)] int? EstimatedMinutes,
     IReadOnlyList<long>? ResponsibleIds,
-    ProjectTaskStatus Status = ProjectTaskStatus.TODO);
+    ProjectTaskStatus Status = ProjectTaskStatus.TODO,
+    long? FolderId = null);
 
-/// <summary>Task update; <see cref="ResponsibleIds"/> replaces the whole set.</summary>
+/// <summary>
+/// Task update; <see cref="ResponsibleIds"/> replaces the whole set. <see cref="FolderId"/> only
+/// applies to a root task (a new folder puts it last there).
+/// </summary>
 public record UpdateTaskRequest(
     [Required, MaxLength(200)] string Title,
     [MaxLength(100_000)] string? Description,
     [Range(1, long.MaxValue)] long CategoryId,
     [Range(1, 1_000_000)] int? EstimatedMinutes,
     IReadOnlyList<long>? ResponsibleIds,
-    ProjectTaskStatus Status);
+    ProjectTaskStatus Status,
+    long? FolderId = null);
 
 public record UpdateTaskStatusRequest(ProjectTaskStatus Status);
 
 /// <summary>
-/// Moves a task under <see cref="ParentCode"/> (null = root) at <see cref="Position"/> among its
-/// new siblings (beyond the end = last).
+/// Moves a task under <see cref="ParentCode"/>, or to the root in <see cref="FolderId"/> (null =
+/// no folder; ignored for a subtask), at <see cref="Position"/> among its new siblings (beyond
+/// the end = last).
 /// </summary>
 public record MoveTaskRequest(
     string? ParentCode,
+    [Range(0, int.MaxValue)] int Position,
+    long? FolderId = null);
+
+/// <summary>Folder of the task list; <see cref="TaskCount"/> = root tasks filed directly in it.</summary>
+public record TaskFolderDto(long Id, long? ParentId, int Position, string Name, int TaskCount);
+
+/// <summary>Folder creation, last among the folders of <see cref="ParentId"/> (null = top level).</summary>
+public record CreateTaskFolderRequest(
+    [Required, MaxLength(100)] string Name,
+    long? ParentId);
+
+public record RenameTaskFolderRequest(
+    [Required, MaxLength(100)] string Name);
+
+/// <summary>Moves a folder into <see cref="ParentId"/> (null = top level) at <see cref="Position"/>.</summary>
+public record MoveTaskFolderRequest(
+    long? ParentId,
     [Range(0, int.MaxValue)] int Position);
 
 /// <summary>Time figures of a task after a booking. <see cref="OverBudget"/>: rolled-up time above the estimate.</summary>

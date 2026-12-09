@@ -25,6 +25,7 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<TaskCategory> TaskCategories => Set<TaskCategory>();
     public DbSet<ProjectTask> ProjectTasks => Set<ProjectTask>();
+    public DbSet<TaskFolder> TaskFolders => Set<TaskFolder>();
     public DbSet<ProjectTaskResponsible> ProjectTaskResponsibles => Set<ProjectTaskResponsible>();
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
     public DbSet<TaskComment> TaskComments => Set<TaskComment>();
@@ -311,6 +312,20 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<TaskFolder>(entity =>
+        {
+            entity.Property(f => f.Name).HasMaxLength(100);
+            entity.HasIndex(f => new { f.ProjectId, f.ParentId, f.Position });
+            entity.HasOne(f => f.Project)
+                  .WithMany(p => p.TaskFolders)
+                  .HasForeignKey(f => f.ProjectId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(f => f.Parent)
+                  .WithMany(f => f.Children)
+                  .HasForeignKey(f => f.ParentId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.HasSequence<long>(TaskCodeSequence);
 
         modelBuilder.Entity<ProjectTask>(entity =>
@@ -342,6 +357,11 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
             entity.HasOne(t => t.Category)
                   .WithMany(c => c.Tasks)
                   .HasForeignKey(t => t.CategoryId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(t => t.FolderId);
+            entity.HasOne(t => t.Folder)
+                  .WithMany(f => f.Tasks)
+                  .HasForeignKey(t => t.FolderId)
                   .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(t => t.CreatedBy)
                   .WithMany()
