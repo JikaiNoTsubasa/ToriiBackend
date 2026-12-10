@@ -8,7 +8,8 @@ namespace Torii.Api.Dtos;
 /// message (its comment, or the forwarded content); <see cref="Count"/> = messages covered.
 /// For ACCOUNT_REQUESTED: the ticket fields are null, <see cref="Actor"/> is the requester and
 /// <see cref="Preview"/> their email. <see cref="IsInternal"/>: posted in the internal thread of
-/// the recipient's customer (no counterpart).
+/// the recipient's customer (no counterpart). <see cref="IsNewTicket"/>: the latest message is the
+/// first of its channel (a ticket, or a new channel of a ticket, sent to the recipient's customer).
 /// For TASK_ASSIGNED / TASK_COMMENTED: the task fields are set, <see cref="Preview"/> is the task
 /// title / an excerpt of the latest comment.
 /// </summary>
@@ -23,6 +24,7 @@ public record NotificationDto(
     string Preview,
     bool IsForward,
     bool IsInternal,
+    bool IsNewTicket,
     int Count,
     DateTime CreatedAt,
     DateTime? ReadAt,

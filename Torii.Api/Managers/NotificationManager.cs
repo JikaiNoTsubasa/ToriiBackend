@@ -8,7 +8,8 @@ using Torii.Api.Models;
 namespace Torii.Api.Managers;
 
 /// <summary>
-/// In-app notifications: created when a message lands in a channel (reply or forward), for
+/// In-app notifications: created when a message lands in a channel (new ticket / channel,
+/// reply or forward), for
 /// every member of the channel's customers but its author, and when someone requests an
 /// account, for every administrator; listed / counted / marked read by their recipient.
 /// A message notification is only shown while its channel is still visible to the recipient
@@ -201,6 +202,8 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
                 TicketTitle = n.Ticket == null ? null : n.Ticket.Title,
                 n.TicketChannelId,
                 IsInternal = n.TicketChannel != null && n.TicketChannel.IsInternal,
+                IsNewTicket = n.LastMessageId != null &&
+                              !n.TicketChannel!.Messages.Any(m => m.Id < n.LastMessageId),
                 Counterparts = n.TicketChannel == null
                     ? new List<string>()
                     : n.TicketChannel.Participants
@@ -241,7 +244,7 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
                 return new NotificationDto(
                     n.Id, n.Type, n.TicketNumber, n.TicketTitle, n.TicketChannelId,
                     string.Join(", ", n.Counterparts.Order()),
-                    n.Actor, preview, n.ForwardedContent is not null, n.IsInternal, n.Count, n.CreatedAt, n.ReadAt,
+                    n.Actor, preview, n.ForwardedContent is not null, n.IsInternal, n.IsNewTicket, n.Count, n.CreatedAt, n.ReadAt,
                     n.ProjectCode, n.TaskCode, n.TaskTitle);
             })
             .ToList();

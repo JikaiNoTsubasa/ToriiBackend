@@ -289,6 +289,7 @@ public partial class TicketManager
         channel.TicketNumber = number;
         _dbContext.TicketChannels.Add(channel);
         await _dbContext.SaveChangesAsync(ct);
+        await notifications.NotifyMessageAsync(number, channel.Id, channel.Messages.Single().Id, userId, ct);
 
         return await GetDetailAsync(number, userId, ct);
     }
