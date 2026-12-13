@@ -320,6 +320,68 @@ read. A notification is only listed while its channel is still visible to the re
 | POST | `/api/notifications/channels/{channelId}/read` | Marks a channel's notifications read (sent when it is viewed) |
 | POST | `/api/notifications/read-all` | Marks everything read |
 
+## Inbound emails (tickets by email)
+
+Administrators declare IMAP mailboxes (`InboundMailbox`); `InboundEmailWorker` (hosted service,
+1-minute tick) reads the **unread** emails of each enabled mailbox once its poll interval has
+elapsed (`Services/InboundMail/`):
+
+1. Each email is stored first: raw `.eml` in the file storage + an `InboundEmail` row, unique per
+   mailbox and Message-ID (an email is never processed twice).
+2. `InboundEmailProcessor` rejects automatic messages (`Auto-Submitted`, `Precedence: bulk`,
+   mailing lists, bounces, robot addresses, the mailbox itself) and — when
+   `RequireSenderAuthentication` is on (default) — senders not authenticated by the receiving
+   server (topmost `Authentication-Results`: DMARC pass, or DKIM / SPF pass aligned with the From
+   domain), since a From address is trivial to forge.
+3. The sender must be an **active Torii user** (`Users.Email`); unknown senders are rejected.
+4. **Reply**: a subject tagged `[TI000123]`, or an `In-Reply-To` / `References` pointing to an
+   email already turned into a ticket, adds a message (quoted text stripped) to the sender's
+   channel of that ticket (the one with the mailbox's target customer first).
+5. Otherwise a **new ticket** is created on the sender's behalf, to the mailbox's target customer,
+   from the sender's customer allowed by an active edge (the mailbox's default source customer when
+   there are several; rejected when ambiguous), with the mailbox's default type / priority. The
+   title is the subject (without `Re:` / `Fwd:`), the content the sanitized HTML (`HtmlSanitizer`:
+   no styles, classes, ids nor images) or the text part.
+6. Attachments are uploaded to the channel (attached emails as `.eml`); files over
+   `Storage:MaxFileSizeMb` are skipped and noted in the email's details.
+7. The email is marked read, and moved to the processed folder when one is set. A crash leaves it
+   unread (status `FAILED`) and the next polls retry it, 3 attempts in all.
+
+Everything goes through `TicketManager` as the sender, so edges, visibility and notifications
+behave as in the UI. Emails over 50 MB are rejected without being downloaded; 50 emails at most
+are read per poll.
+
+**Authentication**: `PASSWORD` (username + password / app password) or `MICROSOFT_OAUTH2`
+(Microsoft 365, which no longer accepts passwords: client credentials with an app registration
+holding the `IMAP.AccessAsApp` permission + an Exchange service principal granted on the mailbox;
+the secret is the client secret). Secrets are encrypted with ASP.NET **Data Protection**, whose key
+ring lives on disk under `DataProtection:KeysPath` (default `storage/keys`, git-ignored): back it
+up with the database — losing it means entering the secrets again. They are never returned by the
+API (`hasSecret` only).
+
+> The worker runs in every API instance and its locks are in memory: with several instances,
+> enable the mailboxes on a single one.
+
+Endpoints (`Controllers/Admin/AdminInboundMailboxController.cs`, `/api/admin/inbound-mailboxes`
+prefix, **ADMIN**):
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| GET / POST | `/` | List / create |
+| GET / PUT / DELETE | `/{id}` | Details / update (empty `secret` keeps the current one) / soft delete |
+| POST | `/{id}/test` | Signs in and opens the folders: `{ folder, messageCount, unreadCount }` (502 with the server's error) |
+| POST | `/{id}/poll` | Polls now, even when disabled (409 while a poll runs) |
+| GET | `/{id}/emails?status=&page=&pageSize=` | Emails read, newest first (`PagedResult`) |
+| POST | `/{id}/emails/{emailId}/retry` | Processes a `REJECTED` / `FAILED` email again from its raw copy (e.g. once the sender's account exists) |
+| GET | `/{id}/emails/{emailId}/raw` | Downloads the raw `.eml` |
+
+Mailbox body: `{ name, enabled, host, port, security (SSL_ON_CONNECT | START_TLS | NONE),
+authMethod, username, secret, tenantId, clientId, folder, processedFolder, targetCustomerId,
+defaultSourceCustomerId, defaultType, defaultPriority, pollIntervalMinutes (1–1440),
+requireSenderAuthentication }`.
+
+Email statuses: `RECEIVED`, `TICKET_CREATED`, `REPLY_ADDED`, `REJECTED`, `FAILED` (with `details`).
+
 ## Project tasks
 
 Full specification: [`docs/projects.md`](docs/projects.md). Each project holds a tree of tasks

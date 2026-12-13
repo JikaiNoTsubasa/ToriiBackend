@@ -31,6 +31,8 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
     public DbSet<TaskComment> TaskComments => Set<TaskComment>();
     public DbSet<TaskFile> TaskFiles => Set<TaskFile>();
     public DbSet<TaskActivity> TaskActivities => Set<TaskActivity>();
+    public DbSet<InboundMailbox> InboundMailboxes => Set<InboundMailbox>();
+    public DbSet<InboundEmail> InboundEmails => Set<InboundEmail>();
 
     /// <summary>Ticket number sequence (TI000001, TI000002…).</summary>
     public const string TicketNumberSequence = "TicketNumbers";
@@ -472,6 +474,64 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
             entity.HasOne(a => a.TaskFile)
                   .WithMany()
                   .HasForeignKey(a => a.TaskFileId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<InboundMailbox>(entity =>
+        {
+            entity.Property(m => m.Name).HasMaxLength(100);
+            entity.Property(m => m.Host).HasMaxLength(255);
+            entity.Property(m => m.Username).HasMaxLength(256);
+            entity.Property(m => m.ProtectedSecret).HasMaxLength(4000);
+            entity.Property(m => m.TenantId).HasMaxLength(64);
+            entity.Property(m => m.ClientId).HasMaxLength(64);
+            entity.Property(m => m.Folder).HasMaxLength(255);
+            entity.Property(m => m.ProcessedFolder).HasMaxLength(255);
+            entity.Property(m => m.LastError).HasMaxLength(1000);
+
+            // Restrict: customers are soft-deleted, so they stay referenced.
+            entity.HasOne(m => m.TargetCustomer)
+                  .WithMany()
+                  .HasForeignKey(m => m.TargetCustomerId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(m => m.DefaultSourceCustomer)
+                  .WithMany()
+                  .HasForeignKey(m => m.DefaultSourceCustomerId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<InboundEmail>(entity =>
+        {
+            entity.Property(e => e.MessageId).HasMaxLength(512);
+            entity.Property(e => e.FromAddress).HasMaxLength(256);
+            entity.Property(e => e.FromName).HasMaxLength(256);
+            entity.Property(e => e.Subject).HasMaxLength(1000);
+            entity.Property(e => e.Details).HasMaxLength(2000);
+            entity.Property(e => e.RawStorageKey).HasMaxLength(256);
+            entity.Property(e => e.TicketNumber).HasMaxLength(16);
+
+            // Deduplication: an email is processed once per mailbox.
+            entity.HasIndex(e => new { e.MailboxId, e.MessageId }).IsUnique();
+            // Admin log, newest first.
+            entity.HasIndex(e => new { e.MailboxId, e.ReceivedAt });
+            // Reply threading (In-Reply-To / References → ticket).
+            entity.HasIndex(e => e.MessageId);
+
+            entity.HasOne(e => e.Mailbox)
+                  .WithMany(m => m.Emails)
+                  .HasForeignKey(e => e.MailboxId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Author)
+                  .WithMany()
+                  .HasForeignKey(e => e.AuthorId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Ticket)
+                  .WithMany()
+                  .HasForeignKey(e => e.TicketNumber)
+                  .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.TicketMessage)
+                  .WithMany()
+                  .HasForeignKey(e => e.TicketMessageId)
                   .OnDelete(DeleteBehavior.SetNull);
         });
 

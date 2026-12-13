@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
@@ -11,6 +12,7 @@ using Torii.Api.Json;
 using Torii.Api.Logging;
 using Torii.Api.Managers;
 using Torii.Api.Services;
+using Torii.Api.Services.InboundMail;
 using Torii.Api.Services.Singpass;
 
 // Console logger until the host is built, so startup failures are logged too.
@@ -57,6 +59,23 @@ try
     builder.Services.AddScoped<SingpassConfigManager>();
     builder.Services.AddScoped<SingpassAuthService>();
     builder.Services.AddSingleton<IFileStorage, DiskFileStorage>();
+
+    // --- Inbound emails (IMAP mailboxes → tickets), configured by administrators ---
+    // Mailbox secrets are encrypted with Data Protection: its key ring is kept on disk, outside
+    // the database (losing it means entering the secrets again).
+    builder.Services.AddDataProtection()
+        .SetApplicationName("Torii")
+        .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(
+            builder.Environment.ContentRootPath,
+            builder.Configuration["DataProtection:KeysPath"] ?? "storage/keys")));
+    builder.Services.AddSingleton<MailSecretProtector>();
+    builder.Services.AddSingleton<InboundMailboxLocks>();
+    builder.Services.AddHttpClient<MicrosoftTokenClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
+    builder.Services.AddScoped<ImapConnector>();
+    builder.Services.AddScoped<InboundEmailProcessor>();
+    builder.Services.AddScoped<InboundMailboxPoller>();
+    builder.Services.AddScoped<InboundMailboxManager>();
+    builder.Services.AddHostedService<InboundEmailWorker>();
 
     // --- JWT Bearer authentication ---
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
