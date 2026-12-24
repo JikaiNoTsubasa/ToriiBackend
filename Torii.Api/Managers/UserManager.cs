@@ -3,6 +3,7 @@ using Torii.Api.Data;
 using Torii.Api.Dtos;
 using Torii.Api.Exceptions;
 using Torii.Api.Models;
+using Torii.Api.Services.Auditing;
 
 namespace Torii.Api.Managers;
 
@@ -15,7 +16,7 @@ namespace Torii.Api.Managers;
 /// through <see cref="AccountRequestManager"/>. Enabling a declined account approves it.
 /// Also provisions accounts by email for the tenants (<see cref="FindOrCreateAsync"/>).
 /// </summary>
-public class UserManager(ToriiDbContext db) : ToriManager(db)
+public class UserManager(ToriiDbContext db, AuditWriter auditLog) : ToriManager(db)
 {
     private const int DefaultTake = 100;
     private const int MaxTake = 500;
@@ -221,6 +222,7 @@ public class UserManager(ToriiDbContext db) : ToriManager(db)
         await _dbContext.RefreshTokens
             .Where(t => t.UserId == userId && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+        await auditLog.WriteAsync(AuditAction.SESSIONS_REVOKED, nameof(User), userId.ToString(), ct: ct);
     }
 
     private async Task<User> FindTrackedAsync(long id, CancellationToken ct)

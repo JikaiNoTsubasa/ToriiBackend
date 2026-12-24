@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Torii.Api.Exceptions;
+using Torii.Api.Services.Auditing;
 using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Controllers;
@@ -28,4 +29,7 @@ public class ToriController : ControllerBase
     /// <see cref="TenantContextFilter"/> (no tenant on global routes).
     /// </summary>
     protected ITenantContext CurrentTenant => HttpContext.RequestServices.GetRequiredService<ITenantContext>();
+
+    /// <summary>Writes audit entries without data trace (downloads, exports), see <see cref="AuditWriter"/>.</summary>
+    protected AuditWriter AuditLog => HttpContext.RequestServices.GetRequiredService<AuditWriter>();
 }

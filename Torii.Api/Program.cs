@@ -12,6 +12,7 @@ using Torii.Api.Json;
 using Torii.Api.Logging;
 using Torii.Api.Managers;
 using Torii.Api.Services;
+using Torii.Api.Services.Auditing;
 using Torii.Api.Services.InboundMail;
 using Torii.Api.Services.Tenancy;
 
@@ -31,6 +32,7 @@ try
     builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
     var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();
     builder.Services.Configure<FileStorageOptions>(builder.Configuration.GetSection("Storage"));
+    builder.Services.Configure<AuditOptions>(builder.Configuration.GetSection("Audit"));
 
     // --- Database (PostgreSQL through EF Core) ---
     builder.Services.AddDbContext<ToriiDbContext>(options =>
@@ -59,6 +61,13 @@ try
     builder.Services.AddScoped<TenantContextResolver>();
     builder.Services.AddScoped<TenantManager>();
     builder.Services.AddScoped<TenantMemberManager>();
+
+    // --- Audit log (R43–R49): actor of the scope, event writer, platform reading, retention ---
+    builder.Services.AddScoped<AuditContext>();
+    builder.Services.AddScoped<IAuditContext>(sp => sp.GetRequiredService<AuditContext>());
+    builder.Services.AddScoped<AuditWriter>();
+    builder.Services.AddScoped<AuditLogManager>();
+    builder.Services.AddHostedService<AuditRetentionWorker>();
 
     builder.Services.AddSingleton<IFileStorage, DiskFileStorage>();
 
@@ -142,6 +151,8 @@ try
     app.UseHttpsRedirection();
     app.UseCors(CorsPolicy);
     app.UseAuthentication();
+    // Actor and request of the audit entries (after authentication: reads the JWT claims).
+    app.UseMiddleware<AuditContextMiddleware>();
     app.UseAuthorization();
     app.MapControllers();
 

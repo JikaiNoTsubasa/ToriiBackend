@@ -293,7 +293,10 @@ Every action is traced in an append-only audit log, readable by **super admins o
     true, is logged as `DELETED`; a restore as `RESTORED`) of every entity, collected
     automatically from the EF change tracker in `ToriiDbContext.SaveChanges` so no manager can
     forget it. Join rows (members of a party, task responsibles, roles, features) are logged as
-    `LINKED` / `UNLINKED` on their owner;
+    `LINKED` / `UNLINKED` with their keys; a change of bookkeeping columns alone (`UpdatedAt`,
+    polling state) is not an action. Bulk updates (`ExecuteUpdate` / `ExecuteDelete`) bypass the
+    change tracker: they are kept for technical data (notifications read, tokens revoked — the
+    latter audited as `SESSIONS_REVOKED`);
   - **security events** that leave no data trace: `SIGNED_IN`, `SIGN_IN_FAILED` (with the email
     typed, no password), `SIGNED_OUT`, `TOKEN_REFRESHED`, `SESSIONS_REVOKED`, `ACCESS_DENIED`
     (a 403 on a tenant role / feature check);

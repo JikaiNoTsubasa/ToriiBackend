@@ -21,7 +21,7 @@ Update this file at the end of every work session: it is the entry point to resu
 | 2. Parties (`Team` / `Customer`, tenant settings for teams and customers) | **Done** | Not started |
 | 3. Tickets (parties as participants, edges, `TenantTicket` + reference, visibility, `/t/{tenant}` routes, notifications, files per tenant, inbound mailboxes) | **Done** (see gaps) | Not started |
 | 4. Projects (tenant ownership, optional customer, `PROJECT_MANAGER`, categories, codes per tenant) | **Done** | Not started |
-| 5. Audit log (R43–R49: automatic data-change entries, security events, downloads, retention, platform API) | Not started — **next** | Not started |
+| 5. Audit log (R43–R49: automatic data-change entries, security events, downloads, retention, platform API) | **Done** | Not started |
 | 6. Frontend (tenant routes and switcher, settings and platform screens incl. audit log, modules) | — | Not started |
 
 ## Phase 1 — done (2026-12-24)
@@ -151,12 +151,37 @@ settings, tickets, inbound emails, projects, structure; Singpass section removed
 
 ### API testing (Bruno)
 
-`ToriiBackend/bruno/`: Bruno collection of the whole API (87 requests, 7 folders), environment
+`ToriiBackend/bruno/`: Bruno collection of the whole API (91 requests, 8 folders), environment
 `local` (`adminPassword` is a secret, set in Bruno). Running the folders in order plays one
 scenario (two tenants, cross-tenant ticket, project) whose scripts chain the ids; see the README
 section "Testing the API with Bruno". The files were checked with Bruno's parser
-(`@usebruno/lang`), **not run against a live API yet**. While writing it, a missing `tenant` route
-value was fixed in `ProjectTaskController.Create` (`CreatedAtAction`).
+(`@usebruno/lang`). While writing it, a missing `tenant` route value was fixed in
+`ProjectTaskController.Create` (`CreatedAtAction`). Phases 1–4 were then validated by the user
+against a live API ("le backend est bon", 2026-12-24).
+
+## Phase 5 — audit log, done (2026-12-24)
+
+- `AuditLog` (+ `AuditAction`, `AuditSource`), table `AuditLogs` (no FK, `jsonb` changes, 4
+  indexes), migration `AddAuditLog` with the append-only trigger.
+- `IAuditContext` / `AuditContext` (scoped actor + request), filled by `AuditContextMiddleware`
+  (after authentication), switched with `Use(source, actor…)` by the inbound email processor
+  (`INBOUND_EMAIL`, the sender) and the seeder (`SEED`); background scopes default to `WORKER`.
+- `ToriiDbContext.SaveChanges` / `SaveChangesAsync`: `AuditChangeCollector.Collect` before the
+  save, entries written by a second save in the same transaction (ambient, or opened there).
+  Verified offline on a change tracker: creation with values, `UPDATED` with `{ from, to }`,
+  `PasswordHash` masked, soft delete → `DELETED`, join row → `LINKED`, an `UpdatedAt`-only change
+  ignored.
+- `AuditWriter` (own scope / DbContext, failures logged only): `SIGNED_IN`, `SIGN_IN_FAILED`,
+  `SIGNED_OUT`, `TOKEN_REFRESHED`, `SESSIONS_REVOKED` (`AuthService`, `UserManager`),
+  `ACCESS_DENIED` (`RequireTenantRole` / `RequireFeature`, now async filters), `FILE_DOWNLOADED`
+  (ticket / task files, raw emails), `EXPORTED` (time export).
+- `AuditRetentionWorker` (daily, `Audit:RetentionDays` = 365, `SET LOCAL torii.audit_purge`),
+  `AUDIT_PURGED` entry.
+- `AuditLogManager` + `PlatformAuditLogController`: `/api/platform/audit-logs` (filters, page),
+  `/{id}` (changes as JSON), `/export` (CSV). Bruno folder `08 Audit log`, README section
+  "Audit log".
+- Known limits: bulk `ExecuteUpdate` / `ExecuteDelete` bypass the collector (only used for
+  technical data); entries of platform entities written inside a tenant route carry that tenant.
 
 ## Database
 
@@ -169,7 +194,8 @@ after `TenantProjects`; a squash only needs `next_tenant_value()` and the three 
 |---|---|---|
 | 1 | `20261224133425_AddTenancy` | Prepared, **not applied** |
 | 2–3 | `20261224135126_AddPartiesAndSharedTickets` | Prepared, **not applied** — **clears the business data** |
-| 4 | `20261224140128_TenantProjects` | Prepared, **not applied** — clears projects and project categories |
+| 4 | `20261224140128_TenantProjects` | Prepared — clears projects and project categories |
+| 5 | `20261224163054_AddAuditLog` | Prepared, **not applied** — table `AuditLogs` + append-only trigger `TR_AuditLogs_AppendOnly` (function `audit_logs_append_only()`) |
 
 ### Phase 1 (`AddTenancy`)
 
@@ -233,37 +259,17 @@ To apply on `ToriiFrontend` (branch `feature/archi-multi-client`):
 | Project / task codes | global `PRJ000001` / `TA000001` | same format, numbered per tenant (frontend URLs need the tenant slug) |
 | Task members | members of the project's customer | active staff members of the tenant |
 | Singpass | `/api/auth/singpass/*`, `/api/admin/singpass`, Singpass buttons | removed |
+| Audit log | — | `/api/platform/audit-logs` (list with filters, `/{id}` with `changes`, `/export` CSV), super admins only |
 | New | — | `GET /api/me` (tenants with features, roles, parties, unread), `/api/platform/tenants…` (+ `/{id}/parties`), `/api/t/{tenant}/settings[/members…]` |
 
 ## Next step
 
-1. Backend docs: **done** (README rewritten for the multi-tenancy, `projects.md` amended).
-2. **Phase 5 — audit log** (backend, spec "Audit log" R43–R49, added on 2026-12-24 at the
-   user's request: every action traced, readable by super admins only). Plan:
-   1. `AuditLog` model + `AuditAction` / `AuditSource` enums, `DbSet`, indexes, no FK; migration
-      `AddAuditLog` with the append-only trigger (`TR_AuditLogs_AppendOnly`, bypassed only when
-      the session sets `torii.audit_purge = 'on'`).
-   2. `IAuditContext` (scoped): actor (id, name, email, super admin), source, tenant, HTTP method,
-      path, IP, user agent, trace id — filled by a middleware after authentication, by the
-      tenant context, and explicitly by the inbound email worker (`INBOUND_EMAIL`), workers
-      (`WORKER`) and the seeder (`SEED`).
-   3. Change collector in `ToriiDbContext.SaveChanges`: for every added / modified / deleted
-      entry (skipping `AuditLog`, `Notification`, `RefreshToken`, `TenantCounter`, polling state
-      columns), build the `Changes` JSON (masking `PasswordHash`, `ProtectedSecret`, tokens;
-      truncating long texts), map soft deletes to `DELETED` / `RESTORED` and join tables to
-      `LINKED` / `UNLINKED`; add the `AuditLog` rows to the same `SaveChanges` (keys generated by
-      the database are read after the save: write the entries in a second step of the same
-      transaction, or use an execution strategy wrapping both).
-   4. Security events in `AuthService` (sign-in ok / failed, sign-out, refresh, sessions
-      revoked), `ACCESS_DENIED` in `RequireTenantRole` / `RequireFeature`, `FILE_DOWNLOADED` /
-      `EXPORTED` in the download and export actions.
-   5. Retention job (`Audit:RetentionDays`, default 365) + `AUDIT_PURGED` entry.
-   6. `AuditLogManager` + `PlatformAuditLogController` (`/api/platform/audit-logs`: paged list
-      with filters, details, CSV export); Bruno requests; README section.
-3. **Phase 6 — frontend** (`ToriiFrontend`, branch `feature/archi-multi-client`), following the
+1. Backend docs: **done**. Phase 5 audit log: **done** (see above); apply `AddAuditLog`.
+2. **Phase 6 — frontend** (`ToriiFrontend`, branch `feature/archi-multi-client`), following the
    "Frontend" section of the spec and the [Frontend impact](#frontend-impact-api-changes-so-far)
    table above: `/api/me` at startup, routes under `/t/:tenant/…` with a tenant switcher, menus
    from the tenant's features and roles, tenant settings screens (general, members, teams,
    customers, edges, inbound mailboxes, project categories), platform screens (tenants,
-   cross-tenant edges, users, account requests, **audit log**), then the tickets and projects
-   modules on the new routes and DTOs (parties, tenant numbers + reference), Singpass removed.
+   cross-tenant edges, users, account requests, **audit log**: `/api/platform/audit-logs`), then
+   the tickets and projects modules on the new routes and DTOs (parties, tenant numbers +
+   reference), Singpass removed.

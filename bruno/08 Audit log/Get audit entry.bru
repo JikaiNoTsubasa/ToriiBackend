@@ -1,0 +1,11 @@
+meta {
+  name: Get audit entry
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/platform/audit-logs/{{auditLogId}}
+  body: none
+  auth: inherit
+}

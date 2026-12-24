@@ -6,6 +6,7 @@ using Torii.Api.Dtos;
 using Torii.Api.Exceptions;
 using Torii.Api.Managers;
 using Torii.Api.Models;
+using Torii.Api.Services.Auditing;
 using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Services.InboundMail;
@@ -32,6 +33,7 @@ public sealed class InboundEmailProcessor(
     ToriiDbContext db,
     ITenantContext tenant,
     TenantContextResolver tenants,
+    IAuditContext audit,
     TicketManager tickets,
     TicketEdgeManager edges,
     IOptions<FileStorageOptions> storageOptions,
@@ -56,7 +58,7 @@ public sealed class InboundEmailProcessor(
         var user = await db.Users
             .AsNoTracking()
             .Where(u => u.Email == address && !u.IsDeleted)
-            .Select(u => new { u.Id, u.IsActive, u.Status })
+            .Select(u => new { u.Id, u.DisplayName, u.IsActive, u.Status })
             .FirstOrDefaultAsync(ct);
         if (user is null)
             return InboundOutcome.Rejected($"Unknown sender: no Torii account uses {address}.");
@@ -67,6 +69,7 @@ public sealed class InboundEmailProcessor(
         using var acting = await tenants.ActAsAsync(mailbox.TenantId, user.Id, ct);
         if (acting is null)
             return InboundOutcome.Rejected($"{address} has no access to this organization.", user.Id);
+        using var auditActor = audit.Use(AuditSource.INBOUND_EMAIL, user.Id, user.DisplayName, address);
 
         var notes = new List<string>();
         try

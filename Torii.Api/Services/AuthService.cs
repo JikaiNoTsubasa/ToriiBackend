@@ -4,6 +4,7 @@ using Torii.Api.Dtos;
 using Torii.Api.Exceptions;
 using Torii.Api.Managers;
 using Torii.Api.Models;
+using Torii.Api.Services.Auditing;
 
 namespace Torii.Api.Services;
 
@@ -11,6 +12,7 @@ public class AuthService(
     ToriiDbContext db,
     ITokenService tokens,
     NotificationManager notifications,
+    AuditWriter auditLog,
     ILogger<AuthService> logger) : IAuthService
 {
     public async Task<RegistrationResponse> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
@@ -53,15 +55,27 @@ public class AuthService(
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
 
         if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+        {
+            // The email typed is kept (R43), never the password.
+            await auditLog.WriteAsync(AuditAction.SIGN_IN_FAILED, nameof(User), user?.Id.ToString(), email,
+                new { reason = "INVALID_CREDENTIALS" }, new AuditActor(user?.Id, user?.DisplayName, email), ct);
             throw new AuthenticationException("Invalid email or password.");
+        }
 
         // Only revealed once the password is verified: no way to probe who has requested an account.
-        if (user.Status != AccountStatus.ACTIVE)
-            throw new AccountNotActiveException(user.Status);
-        if (!user.IsActive)
+        if (user.Status != AccountStatus.ACTIVE || !user.IsActive)
+        {
+            await auditLog.WriteAsync(AuditAction.SIGN_IN_FAILED, nameof(User), user.Id.ToString(), email,
+                new { reason = user.Status != AccountStatus.ACTIVE ? user.Status.ToString() : "DISABLED" },
+                AuditActor.Of(user), ct);
+            if (user.Status != AccountStatus.ACTIVE)
+                throw new AccountNotActiveException(user.Status);
             throw new AuthenticationException("Invalid email or password.");
+        }
 
-        return await IssueTokensAsync(user, ct);
+        var response = await IssueTokensAsync(user, ct);
+        await auditLog.WriteAsync(AuditAction.SIGNED_IN, nameof(User), user.Id.ToString(), email, actor: AuditActor.Of(user), ct: ct);
+        return response;
     }
 
     public async Task<AuthResponse> RefreshAsync(string refreshToken, CancellationToken ct = default)
@@ -76,16 +90,20 @@ public class AuthService(
         // Rotation: the current token is revoked and a new one is issued.
         stored.RevokedAt = DateTime.UtcNow;
         var response = await IssueTokensAsync(stored.User, ct);
+        await auditLog.WriteAsync(AuditAction.TOKEN_REFRESHED, nameof(User), stored.User.Id.ToString(), stored.User.Email,
+            actor: AuditActor.Of(stored.User), ct: ct);
         return response;
     }
 
     public async Task RevokeAsync(string refreshToken, CancellationToken ct = default)
     {
-        var stored = await db.RefreshTokens.FirstOrDefaultAsync(t => t.Token == refreshToken, ct);
+        var stored = await db.RefreshTokens.Include(t => t.User).FirstOrDefaultAsync(t => t.Token == refreshToken, ct);
         if (stored is { RevokedAt: null })
         {
             stored.RevokedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
+            await auditLog.WriteAsync(AuditAction.SIGNED_OUT, nameof(User), stored.UserId.ToString(), stored.User?.Email,
+                actor: stored.User is null ? null : AuditActor.Of(stored.User), ct: ct);
         }
     }
 
@@ -129,6 +147,7 @@ public class AuthService(
         await db.RefreshTokens
             .Where(t => t.UserId == userId && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+        await auditLog.WriteAsync(AuditAction.SESSIONS_REVOKED, nameof(User), userId.ToString(), ct: ct);
     }
 
     private async Task<AuthResponse> IssueTokensAsync(User user, CancellationToken ct)

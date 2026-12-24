@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Torii.Api.Models;
+using Torii.Api.Services.Auditing;
 using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Data;
@@ -11,7 +12,8 @@ namespace Torii.Api.Data;
 /// (<see cref="ITenantContext"/>; no tenant resolved = no row) and checked on save
 /// (see <see cref="GuardTenantWrites"/>).
 /// </summary>
-public class ToriiDbContext(DbContextOptions<ToriiDbContext> options, ITenantContext tenant) : DbContext(options)
+public class ToriiDbContext(DbContextOptions<ToriiDbContext> options, ITenantContext tenant, IAuditContext audit)
+    : DbContext(options)
 {
     /// <summary>Tenant of the query filters (read by EF on every query, not cached in the model).</summary>
     private long? CurrentTenantId => tenant.TenantId;
@@ -24,6 +26,7 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options, ITenantCon
     public DbSet<TenantMember> TenantMembers => Set<TenantMember>();
     public DbSet<TenantMemberRole> TenantMemberRoles => Set<TenantMemberRole>();
     public DbSet<TenantCounter> TenantCounters => Set<TenantCounter>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Ticket> Tickets => Set<Ticket>();
@@ -107,6 +110,27 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options, ITenantCon
                   .WithMany(m => m.Roles)
                   .HasForeignKey(r => r.TenantMemberId)
                   .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            // Append-only, no foreign keys (R46): see the TR_AuditLogs_AppendOnly trigger.
+            entity.Property(a => a.ActorName).HasMaxLength(128);
+            entity.Property(a => a.ActorEmail).HasMaxLength(256);
+            entity.Property(a => a.TenantSlug).HasMaxLength(32);
+            entity.Property(a => a.EntityType).HasMaxLength(64);
+            entity.Property(a => a.EntityId).HasMaxLength(64);
+            entity.Property(a => a.EntityLabel).HasMaxLength(256);
+            entity.Property(a => a.Changes).HasColumnType("jsonb");
+            entity.Property(a => a.HttpMethod).HasMaxLength(16);
+            entity.Property(a => a.Path).HasMaxLength(512);
+            entity.Property(a => a.IpAddress).HasMaxLength(64);
+            entity.Property(a => a.UserAgent).HasMaxLength(512);
+            entity.Property(a => a.TraceId).HasMaxLength(128);
+            entity.HasIndex(a => a.OccurredAt);
+            entity.HasIndex(a => new { a.TenantId, a.OccurredAt });
+            entity.HasIndex(a => new { a.ActorId, a.OccurredAt });
+            entity.HasIndex(a => new { a.EntityType, a.EntityId });
         });
 
         modelBuilder.Entity<TenantCounter>(entity =>
@@ -630,16 +654,43 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options, ITenantCon
         modelBuilder.UseUpperCaseEnumStrings();
     }
 
+    /// <summary>
+    /// Saves with the tenant write guard and the audit log (R43, R48): the changes are collected
+    /// before the save, and their <see cref="AuditLog"/> entries written right after it, in the
+    /// same transaction (an ambient one, or one opened here): no change without its entries.
+    /// </summary>
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         GuardTenantWrites();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        var pending = AuditChangeCollector.Collect(ChangeTracker);
+        if (pending.Count == 0)
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+
+        using var transaction = Database.CurrentTransaction is null ? Database.BeginTransaction() : null;
+        var result = base.SaveChanges(acceptAllChangesOnSuccess);
+        AuditLogs.AddRange(pending.Select(p => AuditChangeCollector.ToEntry(p, audit, tenant)));
+        base.SaveChanges(acceptAllChangesOnSuccess);
+        transaction?.Commit();
+        return result;
     }
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    /// <inheritdoc cref="SaveChanges(bool)"/>
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         GuardTenantWrites();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        var pending = AuditChangeCollector.Collect(ChangeTracker);
+        if (pending.Count == 0)
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+
+        await using var transaction = Database.CurrentTransaction is null
+            ? await Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        AuditLogs.AddRange(pending.Select(p => AuditChangeCollector.ToEntry(p, audit, tenant)));
+        await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        if (transaction is not null)
+            await transaction.CommitAsync(cancellationToken);
+        return result;
     }
 
     /// <summary>

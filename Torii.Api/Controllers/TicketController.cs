@@ -131,6 +131,8 @@ public class TicketController(TicketManager tickets) : ToriController
     public async Task<IActionResult> DownloadFile(string number, long channelId, long fileId, CancellationToken ct)
     {
         var file = await tickets.OpenFileAsync(number, channelId, fileId, ct);
+        await AuditLog.WriteAsync(AuditAction.FILE_DOWNLOADED, nameof(StoredFile), fileId.ToString(), file.FileName,
+            new { ticket = number, channelId }, ct: ct);
         Response.Headers.XContentTypeOptions = "nosniff";
         return File(file.Content, "application/octet-stream", file.FileName);
     }

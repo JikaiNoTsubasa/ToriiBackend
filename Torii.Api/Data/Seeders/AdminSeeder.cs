@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Torii.Api.Models;
+using Torii.Api.Services.Auditing;
 
 namespace Torii.Api.Data.Seeders;
 
@@ -69,6 +70,7 @@ public static class SeederExtensions
     public static async Task SeedDatabaseAsync(this WebApplication app)
     {
         await using var scope = app.Services.CreateAsyncScope();
+        using var audit = scope.ServiceProvider.GetRequiredService<IAuditContext>().Use(AuditSource.SEED);
         await scope.ServiceProvider.GetRequiredService<AdminSeeder>().SeedAsync();
     }
 }

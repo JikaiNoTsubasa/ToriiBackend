@@ -98,7 +98,7 @@ dotnet run --launch-profile http   # http://localhost:5080
 
 ### Testing the API with Bruno
 
-[`bruno/`](bruno) is a [Bruno](https://www.usebruno.com/) collection covering the API (87
+[`bruno/`](bruno) is a [Bruno](https://www.usebruno.com/) collection covering the API (91
 requests). Open the folder in Bruno, pick the **local** environment (`baseUrl`, `adminEmail`,
 `tenantA` / `tenantB` slugs) and set the secret `adminPassword` (the `Seed:Admin` password; Bruno
 keeps secrets out of the files). Requests inherit the bearer token from the collection.
@@ -484,6 +484,34 @@ A root task can be created from a ticket visible in the tenant (`ticketNumber` =
 number on creation; one live task per ticket and tenant, in any project of the tenant).
 `GET /api/t/{tenant}/tickets/{number}/task` (`Controllers/TicketTaskController.cs`) returns the
 linked task, or the projects where one can be created.
+
+## Audit log
+
+Every action is traced in the append-only `AuditLogs` table (spec R43–R49), readable by super
+admins only:
+
+- **Data changes** are collected automatically by `ToriiDbContext.SaveChanges`
+  (`Services/Auditing/AuditChangeCollector.cs`): `CREATED`, `UPDATED` (changed fields as
+  `{ from, to }`), `DELETED` / `RESTORED` (hard or soft delete), `LINKED` / `UNLINKED` (join rows),
+  written **in the same transaction** as the change. Sensitive values (`PasswordHash`, mailbox
+  secrets, tokens) are stored as `"(changed)"`, long texts cut to 2 000 characters; notifications,
+  refresh tokens, counters and bookkeeping columns (`UpdatedAt`, polling state) are left out.
+- **Security events and downloads** go through `AuditWriter` (own DbContext, a failure is only
+  logged): `SIGNED_IN`, `SIGN_IN_FAILED` (email typed, never the password), `SIGNED_OUT`,
+  `TOKEN_REFRESHED`, `SESSIONS_REVOKED`, `ACCESS_DENIED` (tenant role / feature checks),
+  `FILE_DOWNLOADED`, `EXPORTED`.
+- Each entry carries the actor (copied name / email), the source (`API`, `INBOUND_EMAIL`,
+  `WORKER`, `SEED` — `IAuditContext`, filled by `AuditContextMiddleware`), the tenant, the request
+  (method, path, IP, user agent, trace id).
+- A PostgreSQL trigger (`TR_AuditLogs_AppendOnly`) rejects updates and deletes, except the daily
+  retention purge (`AuditRetentionWorker`, `Audit:RetentionDays`, default 365, `0` = forever),
+  itself logged as `AUDIT_PURGED`.
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| GET | `/api/platform/audit-logs?from=&to=&tenantId=&actorId=&action=&source=&entityType=&entityId=&search=&page=&pageSize=` | Entries, newest first (`action` repeatable, `pageSize` max 200) |
+| GET | `/api/platform/audit-logs/{id}` | Entry with its `changes` (JSON) and request details |
+| GET | `/api/platform/audit-logs/export?…` | Same filters, CSV (100 000 lines max) |
 
 ## Platform administration (SUPER_ADMIN)
 

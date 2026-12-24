@@ -69,6 +69,8 @@ public class TenantInboundMailboxController(InboundMailboxManager mailboxes) : T
     public async Task<IActionResult> Raw(long id, long emailId, CancellationToken ct)
     {
         var file = await mailboxes.OpenRawAsync(id, emailId, ct);
+        await AuditLog.WriteAsync(AuditAction.FILE_DOWNLOADED, nameof(InboundEmail), emailId.ToString(), file.FileName,
+            new { mailboxId = id }, ct: ct);
         Response.Headers.XContentTypeOptions = "nosniff";
         return File(file.Content, "application/octet-stream", file.FileName);
     }

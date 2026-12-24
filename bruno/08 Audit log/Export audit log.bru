@@ -1,0 +1,15 @@
+meta {
+  name: Export audit log
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/platform/audit-logs/export?tenantId={{tenantAId}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  CSV download (100 000 lines max).
+}

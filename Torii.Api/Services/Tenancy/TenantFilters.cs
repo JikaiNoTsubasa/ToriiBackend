@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Torii.Api.Exceptions;
 using Torii.Api.Models;
+using Torii.Api.Services.Auditing;
 
 namespace Torii.Api.Services.Tenancy;
 
@@ -39,12 +40,24 @@ public sealed class RequireFeatureAttribute(Feature feature) : ActionFilterAttri
 {
     public Feature Feature { get; } = feature;
 
-    public override void OnActionExecuting(ActionExecutingContext context)
+    public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var tenant = context.HttpContext.RequestServices.GetRequiredService<ITenantContext>();
         if (!tenant.HasFeature(Feature))
+        {
+            await AccessDenied.WriteAsync(context, new { feature = Feature.ToString() });
             throw new FeatureDisabledException(Feature);
+        }
+        await next();
     }
+}
+
+/// <summary>Records a refused tenant check in the audit log (R43, ACCESS_DENIED).</summary>
+internal static class AccessDenied
+{
+    public static Task WriteAsync(ActionExecutingContext context, object details)
+        => context.HttpContext.RequestServices.GetRequiredService<AuditWriter>()
+            .WriteAsync(AuditAction.ACCESS_DENIED, details: details, ct: context.HttpContext.RequestAborted);
 }
 
 /// <summary>
@@ -56,11 +69,15 @@ public sealed class RequireTenantRoleAttribute(params TenantRole[] roles) : Acti
 {
     public IReadOnlyList<TenantRole> Roles { get; } = roles;
 
-    public override void OnActionExecuting(ActionExecutingContext context)
+    public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var tenant = context.HttpContext.RequestServices.GetRequiredService<ITenantContext>();
         if (!Roles.Any(tenant.HasRole))
+        {
+            await AccessDenied.WriteAsync(context, new { requiredRoles = Roles.Select(r => r.ToString()).ToList() });
             throw new ForbiddenException("You do not have the role needed for this action in this organization.");
+        }
+        await next();
     }
 }
 
