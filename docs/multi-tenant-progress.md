@@ -273,7 +273,7 @@ messages). Both builds (development and production) pass; nothing was run agains
 | 6b | `7cf4c46` | Tickets on the tenant API: parties as participants, `reference` (copyable), send options, internal threads per party, notifications per tenant |
 | 6c | `7ebbdb2` | Projects / tasks on the tenant API, optional and changeable customer, create / edit / delete for `PROJECT_MANAGER`, tenant links |
 | 6d | `05742bb` | Tenant settings `/t/:tenant/settings/{general,members,teams,customers,edges,project-categories}`; old `/api/admin` customer / edge screens removed |
-| 6e | (this commit) | Platform screens `/platform/{tenants,users,account-requests,edges,audit-log}`: organizations (create with modules and first admin, edit, modules, delete with slug confirmation, open), cross-tenant edges (same screen as the tenant edges, organization then party pickers), audit log (filters period / organization / action / source / text, details with `changes`, CSV export) |
+| 6e | `09f5ccb` | Platform screens `/platform/{tenants,users,account-requests,edges,audit-log}`: organizations (create with modules and first admin, edit, modules, delete with slug confirmation, open), cross-tenant edges (same screen as the tenant edges, organization then party pickers), audit log (filters period / organization / action / source / text, details with `changes`, CSV export) |
 
 Remaining on the frontend:
 
