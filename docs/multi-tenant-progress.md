@@ -6,10 +6,11 @@ Update this file at the end of every work session: it is the entry point to resu
 
 **Conventions kept during the work**
 
-- No EF migration is created by the developer agent: the schema changes are listed under
-  [Database](#database) for the migration to write by hand / generate.
+- One EF migration per phase is **prepared** (generated + reviewed, special SQL added by hand)
+  but **never applied** by the developer agent: `dotnet ef database update` is run by the user.
+  See [Database](#database).
 - No test is written or run by the developer agent. Every step ends with a green `dotnet build`.
-- Nothing is committed without being asked.
+- Commits list the steps of the phase they contain.
 
 ## Status
 
@@ -87,13 +88,21 @@ Update this file at the end of every work session: it is the entry point to resu
 
 ## Database
 
-The application is not in production (spec: "no data migration"). Two options: an incremental
-migration per phase during development, then squash everything into a new `InitialCreate` at
-the end. **Until phase 3–4 the global code functions `next_ticket_number()`,
-`next_project_code()`, `next_task_code()` are still used**: a squashed migration must keep them
-until then.
+The application is not in production (spec: "no data migration"). One incremental migration is
+prepared per phase (to apply with `dotnet ef database update`, in order); they can be squashed
+into a new `InitialCreate` at the end. **Until phase 3–4 the global code functions
+`next_ticket_number()`, `next_project_code()`, `next_task_code()` are still used**: a squashed
+migration must keep them until then.
 
-### Phase 1 schema changes
+| Phase | Migration | Status |
+|---|---|---|
+| 1 | `20261224133425_AddTenancy` | Prepared, **not applied** |
+
+### Phase 1 schema changes (`AddTenancy`)
+
+Hand-written parts of the migration: `IsSuperAdmin` is added and filled from `Role = 'ADMIN'`
+before `Role` is dropped (and back in `Down`); `next_tenant_value()` is created (dropped in
+`Down`). The column rename `InboundMailboxes.TenantId → MicrosoftTenantId` is a real rename.
 
 - New tables: `Tenants` (unique `Slug`, unique `Name` filtered on `IsDeleted = false`),
   `TenantFeatures` (PK `TenantId, Feature`), `TenantMembers` (unique `TenantId, UserId` filtered

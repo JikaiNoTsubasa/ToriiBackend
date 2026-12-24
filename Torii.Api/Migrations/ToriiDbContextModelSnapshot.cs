@@ -304,6 +304,10 @@ namespace Torii.Api.Migrations
                     b.Property<DateTime?>("LastSuccessAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("MicrosoftTenantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -332,10 +336,6 @@ namespace Torii.Api.Migrations
 
                     b.Property<long>("TargetCustomerId")
                         .HasColumnType("bigint");
-
-                    b.Property<string>("TenantId")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -679,51 +679,6 @@ namespace Torii.Api.Migrations
                     b.ToTable("RefreshTokens");
                 });
 
-            modelBuilder.Entity("Torii.Api.Models.SingpassConfig", b =>
-                {
-                    b.Property<int>("Id")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("ClientId")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<bool>("Enabled")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("EncryptionKeyJwk")
-                        .HasColumnType("text");
-
-                    b.Property<string>("Environment")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<DateTime?>("KeysGeneratedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("RedirectUri")
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)");
-
-                    b.Property<string>("Scopes")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<string>("SigningKeyJwk")
-                        .HasColumnType("text");
-
-                    b.Property<DateTime?>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<long?>("UpdatedById")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("SingpassConfigs");
-                });
-
             modelBuilder.Entity("Torii.Api.Models.StoredFile", b =>
                 {
                     b.Property<long>("Id")
@@ -1061,6 +1016,155 @@ namespace Torii.Api.Migrations
                     b.HasIndex("ProjectId", "ParentId", "Position");
 
                     b.ToTable("TaskFolders");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.Tenant", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DeletedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("UpdatedById")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("Tenants");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TenantCounter", b =>
+                {
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("LastValue")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("TenantId", "Name", "Year");
+
+                    b.ToTable("TenantCounters");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TenantFeature", b =>
+                {
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Feature")
+                        .HasColumnType("text");
+
+                    b.HasKey("TenantId", "Feature");
+
+                    b.ToTable("TenantFeatures");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TenantMember", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("CreatedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DeletedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("UpdatedById")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("TenantId", "UserId")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.ToTable("TenantMembers");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TenantMemberRole", b =>
+                {
+                    b.Property<long>("TenantMemberId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Role")
+                        .HasColumnType("text");
+
+                    b.HasKey("TenantMemberId", "Role");
+
+                    b.ToTable("TenantMemberRoles");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.Ticket", b =>
@@ -1425,6 +1529,9 @@ namespace Torii.Api.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsSuperAdmin")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("text");
@@ -1432,14 +1539,6 @@ namespace Torii.Api.Migrations
                     b.Property<string>("Position")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
-
-                    b.Property<string>("Role")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("SingpassSubject")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -1455,10 +1554,6 @@ namespace Torii.Api.Migrations
 
                     b.HasIndex("Email")
                         .IsUnique();
-
-                    b.HasIndex("SingpassSubject")
-                        .IsUnique()
-                        .HasFilter("\"SingpassSubject\" IS NOT NULL");
 
                     b.ToTable("Users");
                 });
@@ -1853,6 +1948,56 @@ namespace Torii.Api.Migrations
                     b.Navigation("Project");
                 });
 
+            modelBuilder.Entity("Torii.Api.Models.TenantCounter", b =>
+                {
+                    b.HasOne("Torii.Api.Models.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TenantFeature", b =>
+                {
+                    b.HasOne("Torii.Api.Models.Tenant", "Tenant")
+                        .WithMany("Features")
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TenantMember", b =>
+                {
+                    b.HasOne("Torii.Api.Models.Tenant", "Tenant")
+                        .WithMany("Members")
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Torii.Api.Models.User", "User")
+                        .WithMany("TenantMemberships")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Tenant");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TenantMemberRole", b =>
+                {
+                    b.HasOne("Torii.Api.Models.TenantMember", "TenantMember")
+                        .WithMany("Roles")
+                        .HasForeignKey("TenantMemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("TenantMember");
+                });
+
             modelBuilder.Entity("Torii.Api.Models.Ticket", b =>
                 {
                     b.HasOne("Torii.Api.Models.User", "CreatedBy")
@@ -2020,6 +2165,18 @@ namespace Torii.Api.Migrations
                     b.Navigation("Tasks");
                 });
 
+            modelBuilder.Entity("Torii.Api.Models.Tenant", b =>
+                {
+                    b.Navigation("Features");
+
+                    b.Navigation("Members");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.TenantMember", b =>
+                {
+                    b.Navigation("Roles");
+                });
+
             modelBuilder.Entity("Torii.Api.Models.Ticket", b =>
                 {
                     b.Navigation("Channels");
@@ -2039,6 +2196,8 @@ namespace Torii.Api.Migrations
             modelBuilder.Entity("Torii.Api.Models.User", b =>
                 {
                     b.Navigation("RefreshTokens");
+
+                    b.Navigation("TenantMemberships");
                 });
 #pragma warning restore 612, 618
         }
