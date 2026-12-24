@@ -1,0 +1,17 @@
+meta {
+  name: Update settings
+  type: http
+  seq: 2
+}
+
+put {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "S2i Evolution"
+  }
+}

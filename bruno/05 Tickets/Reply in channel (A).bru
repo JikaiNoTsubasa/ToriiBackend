@@ -1,0 +1,17 @@
+meta {
+  name: Reply in channel (A)
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantA}}/tickets/{{ticketNumberA}}/channels/{{channelId}}/messages
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "content": "<p>On it.</p>"
+  }
+}

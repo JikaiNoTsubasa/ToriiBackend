@@ -1,0 +1,27 @@
+meta {
+  name: Book time
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}/tasks/{{taskCode}}/time-entries
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "workDate": "{{today}}",
+    "minutes": 30,
+    "comment": "Diagnosis"
+  }
+}
+
+script:pre-request {
+  bru.setVar("today", new Date().toISOString().slice(0, 10));
+}
+
+script:post-response {
+  if (res.status === 200) bru.setVar("timeEntryId", res.body.entry.id);
+}

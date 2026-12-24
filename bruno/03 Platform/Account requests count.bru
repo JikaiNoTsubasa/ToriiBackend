@@ -1,0 +1,11 @@
+meta {
+  name: Account requests count
+  type: http
+  seq: 16
+}
+
+get {
+  url: {{baseUrl}}/api/platform/account-requests/count
+  body: none
+  auth: inherit
+}

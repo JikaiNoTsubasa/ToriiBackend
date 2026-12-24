@@ -1,0 +1,20 @@
+meta {
+  name: Forward message (A)
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantA}}/tickets/{{ticketNumberA}}/channels/{{channelId}}/messages/{{messageId}}/forward
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "targetChannelId": {{secondChannelId}},
+    "sourcePartyId": null,
+    "targetPartyId": null,
+    "comment": "<p>FYI</p>"
+  }
+}

@@ -1,0 +1,11 @@
+meta {
+  name: Inbound mailbox emails
+  type: http
+  seq: 23
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/inbound-mailboxes/{{mailboxId}}/emails?page=1&pageSize=25
+  body: none
+  auth: inherit
+}

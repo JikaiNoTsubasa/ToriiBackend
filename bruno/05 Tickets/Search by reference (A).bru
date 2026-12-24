@@ -1,0 +1,11 @@
+meta {
+  name: Search by reference (A)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/tickets?search={{ticketReference}}&page=1&pageSize=25
+  body: none
+  auth: inherit
+}

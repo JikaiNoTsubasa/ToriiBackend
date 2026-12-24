@@ -39,7 +39,7 @@ public class ProjectTaskController(TaskManager tasks) : ToriController
     public async Task<ActionResult<TaskDetailsDto>> Create(string projectCode, CreateTaskRequest request, CancellationToken ct)
     {
         var created = await tasks.CreateAsync(projectCode, request, CurrentUserId, ct);
-        return CreatedAtAction(nameof(Get), new { projectCode, taskCode = created.Code }, created);
+        return CreatedAtAction(nameof(Get), new { tenant = CurrentTenant.Slug, projectCode, taskCode = created.Code }, created);
     }
 
     [HttpPut("tasks/{taskCode}")]

@@ -1,0 +1,19 @@
+meta {
+  name: Update project
+  type: http
+  seq: 7
+}
+
+put {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Printer fleet",
+    "categoryId": {{projectCategoryId}},
+    "customerId": null
+  }
+}

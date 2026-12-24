@@ -1,0 +1,42 @@
+meta {
+  name: Create inbound mailbox
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/inbound-mailboxes
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Support mailbox",
+    "enabled": false,
+    "host": "imap.example.com",
+    "port": 993,
+    "security": "SSL_ON_CONNECT",
+    "authMethod": "PASSWORD",
+    "username": "support@s2i.example.com",
+    "secret": "change-me",
+    "microsoftTenantId": null,
+    "clientId": null,
+    "folder": "INBOX",
+    "processedFolder": null,
+    "targetPartyId": {{teamAId}},
+    "defaultSourcePartyId": null,
+    "defaultType": "REQUEST",
+    "defaultPriority": "MEDIUM",
+    "pollIntervalMinutes": 5,
+    "requireSenderAuthentication": true
+  }
+}
+
+script:post-response {
+  if (res.status === 200) bru.setVar("mailboxId", res.body.id);
+}
+
+docs {
+  Disabled sample mailbox: Test / Poll need a real IMAP server.
+}

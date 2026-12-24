@@ -1,0 +1,24 @@
+meta {
+  name: Add customer member (portal user)
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/customers/{{customerId}}/members
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "email": "carol@acme.example.com",
+    "displayName": "Carol",
+    "password": "password123"
+  }
+}
+
+script:post-response {
+  const carol = (res.body.members || []).find(m => m.email === "carol@acme.example.com");
+  if (carol) bru.setVar("carolUserId", carol.user.id);
+}

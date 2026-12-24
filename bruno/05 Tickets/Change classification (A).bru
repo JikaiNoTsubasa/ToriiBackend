@@ -1,0 +1,18 @@
+meta {
+  name: Change classification (A)
+  type: http
+  seq: 10
+}
+
+put {
+  url: {{baseUrl}}/api/t/{{tenantA}}/tickets/{{ticketNumberA}}/classification
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "type": "INCIDENT",
+    "priority": "CRITICAL"
+  }
+}

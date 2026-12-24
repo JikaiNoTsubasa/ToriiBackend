@@ -1,0 +1,11 @@
+meta {
+  name: List tasks
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}/tasks
+  body: none
+  auth: inherit
+}

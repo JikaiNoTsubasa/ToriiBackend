@@ -1,0 +1,17 @@
+meta {
+  name: Update edge
+  type: http
+  seq: 18
+}
+
+put {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/edges/{{edgeId}}
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "isActive": true
+  }
+}

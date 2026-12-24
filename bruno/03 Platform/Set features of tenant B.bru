@@ -1,0 +1,19 @@
+meta {
+  name: Set features of tenant B
+  type: http
+  seq: 6
+}
+
+put {
+  url: {{baseUrl}}/api/platform/tenants/{{tenantBId}}/features
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "features": [
+      "TICKETS"
+    ]
+  }
+}

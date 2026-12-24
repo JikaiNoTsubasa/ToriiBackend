@@ -1,0 +1,11 @@
+meta {
+  name: Unread summary (B)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantB}}/notifications/unread
+  body: none
+  auth: inherit
+}

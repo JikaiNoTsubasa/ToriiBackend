@@ -1,0 +1,11 @@
+meta {
+  name: List teams
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/teams
+  body: none
+  auth: inherit
+}

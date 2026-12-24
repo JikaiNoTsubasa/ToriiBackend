@@ -1,0 +1,11 @@
+meta {
+  name: List tickets (B)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantB}}/tickets?search=&page=1&pageSize=25&sort=CREATED_AT&dir=DESC
+  body: none
+  auth: inherit
+}

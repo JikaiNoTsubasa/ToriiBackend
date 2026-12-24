@@ -1,0 +1,11 @@
+meta {
+  name: Platform notifications
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/notifications?unreadOnly=false&take=20
+  body: none
+  auth: inherit
+}

@@ -94,7 +94,31 @@ dotnet run --launch-profile http   # http://localhost:5080
 - OpenAPI (dev): `http://localhost:5080/openapi/v1.json`
 - CORS allowed for the frontend on `http://localhost:4200` (`Program.cs`).
 - VS Code: **Run and Debug → "API (.NET debug)"**, EF tasks in `.vscode/tasks.json`.
-- Sample requests: `Torii.Api/Torii.Api.http`.
+- Sample requests: `Torii.Api/Torii.Api.http` (authentication only) and the Bruno collection below.
+
+### Testing the API with Bruno
+
+[`bruno/`](bruno) is a [Bruno](https://www.usebruno.com/) collection covering the API (87
+requests). Open the folder in Bruno, pick the **local** environment (`baseUrl`, `adminEmail`,
+`tenantA` / `tenantB` slugs) and set the secret `adminPassword` (the `Seed:Admin` password; Bruno
+keeps secrets out of the files). Requests inherit the bearer token from the collection.
+
+Run **01 Auth / Login** first, then the folders in order: they form one scenario whose scripts
+store the ids they create (`bru.setVar`):
+
+1. **Platform**: creates the tenants `s2i` (TICKETS + PROJECTS) and `sportz` (TICKETS) with the
+   super admin as first tenant admin (member of their default team), and links their default
+   teams with cross-tenant edges;
+2. **Tenant settings** (of `{{tenant}}`): member, team, customer with a portal user, intra-tenant
+   edges, a disabled sample mailbox;
+3. **Tickets**: a ticket created in `sportz` for `s2i`, found in `s2i` by its reference (each
+   tenant has its own number), replies, status, internal thread, a new channel to the customer,
+   a forward;
+4. **Dashboard and notifications**, then **Projects**: category, project linked to the customer,
+   tasks (one from the ticket), time, comments, folders, Excel export.
+
+Re-running the tenant creation answers 409 once the tenants exist: **List tenants** recovers their
+ids. File uploads are not in the collection (they need a local file).
 
 ## Multi-tenancy
 

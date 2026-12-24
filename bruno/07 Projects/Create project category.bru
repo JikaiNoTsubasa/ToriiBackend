@@ -1,0 +1,21 @@
+meta {
+  name: Create project category
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/categories
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Internal"
+  }
+}
+
+script:post-response {
+  if (res.status === 200) bru.setVar("projectCategoryId", res.body.id);
+}

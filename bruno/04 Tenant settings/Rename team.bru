@@ -1,0 +1,17 @@
+meta {
+  name: Rename team
+  type: http
+  seq: 10
+}
+
+put {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/teams/{{teamId}}
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Development team"
+  }
+}

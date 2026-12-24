@@ -1,0 +1,16 @@
+meta {
+  name: Parties of tenant B
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/api/platform/tenants/{{tenantBId}}/parties
+  body: none
+  auth: inherit
+}
+
+script:post-response {
+  const team = res.body.find(p => p.kind === "TEAM");
+  if (team) bru.setVar("teamBId", team.id);
+}

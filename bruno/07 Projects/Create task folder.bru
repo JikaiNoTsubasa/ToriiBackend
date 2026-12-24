@@ -1,0 +1,18 @@
+meta {
+  name: Create task folder
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}/task-folders
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Hardware",
+    "parentId": null
+  }
+}

@@ -1,0 +1,11 @@
+meta {
+  name: Notifications (B)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantB}}/notifications?unreadOnly=false&take=20
+  body: none
+  auth: inherit
+}

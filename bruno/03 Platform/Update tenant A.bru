@@ -1,0 +1,18 @@
+meta {
+  name: Update tenant A
+  type: http
+  seq: 5
+}
+
+put {
+  url: {{baseUrl}}/api/platform/tenants/{{tenantAId}}
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "S2i Evolution",
+    "isActive": true
+  }
+}

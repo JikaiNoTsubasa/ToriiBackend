@@ -1,0 +1,30 @@
+meta {
+  name: Create task
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}/tasks
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "title": "Replace the toner",
+    "description": null,
+    "parentCode": null,
+    "folderId": null,
+    "categoryId": {{taskCategoryId}},
+    "estimatedMinutes": 60,
+    "responsibleIds": [
+      {{userId}}
+    ],
+    "status": "TODO"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar("taskCode", res.body.code);
+}

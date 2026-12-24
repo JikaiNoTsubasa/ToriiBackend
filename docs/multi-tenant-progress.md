@@ -148,6 +148,15 @@ README rewritten (multi-tenancy section and route table, platform administration
 settings, tickets, inbound emails, projects, structure; Singpass section removed);
 `projects.md` amended by a header block (R31–R35). The backend part of the spec is complete.
 
+### API testing (Bruno)
+
+`ToriiBackend/bruno/`: Bruno collection of the whole API (87 requests, 7 folders), environment
+`local` (`adminPassword` is a secret, set in Bruno). Running the folders in order plays one
+scenario (two tenants, cross-tenant ticket, project) whose scripts chain the ids; see the README
+section "Testing the API with Bruno". The files were checked with Bruno's parser
+(`@usebruno/lang`), **not run against a live API yet**. While writing it, a missing `tenant` route
+value was fixed in `ProjectTaskController.Create` (`CreatedAtAction`).
+
 ## Database
 
 The application is not in production (spec: "no data migration"). One incremental migration is

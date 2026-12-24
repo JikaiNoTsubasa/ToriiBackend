@@ -1,0 +1,11 @@
+meta {
+  name: List cross-tenant edges
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/api/platform/edges?tenantId={{tenantAId}}
+  body: none
+  auth: inherit
+}

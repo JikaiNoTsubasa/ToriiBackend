@@ -1,0 +1,11 @@
+meta {
+  name: List members
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/members?search=
+  body: none
+  auth: inherit
+}

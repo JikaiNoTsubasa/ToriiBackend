@@ -1,0 +1,11 @@
+meta {
+  name: Ticket to task link (A)
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/tickets/{{ticketNumberA}}/task
+  body: none
+  auth: inherit
+}

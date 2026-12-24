@@ -1,0 +1,11 @@
+meta {
+  name: List projects
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects?search=&page=1&pageSize=25
+  body: none
+  auth: inherit
+}

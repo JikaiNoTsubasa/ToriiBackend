@@ -1,0 +1,11 @@
+meta {
+  name: Test inbound mailbox
+  type: http
+  seq: 22
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/inbound-mailboxes/{{mailboxId}}/test
+  body: none
+  auth: inherit
+}

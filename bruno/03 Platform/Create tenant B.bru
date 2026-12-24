@@ -1,0 +1,26 @@
+meta {
+  name: Create tenant B
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/platform/tenants
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Sportz",
+    "slug": "{{tenantB}}",
+    "features": [
+      "TICKETS"
+    ],
+    "firstAdminEmail": "{{adminEmail}}"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar("tenantBId", res.body.id);
+}

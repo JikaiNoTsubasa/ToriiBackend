@@ -1,0 +1,17 @@
+meta {
+  name: Post in internal thread (A)
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantA}}/tickets/{{ticketNumberA}}/internal/{{teamAId}}/messages
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "content": "<p>Internal note: check the toner first.</p>"
+  }
+}

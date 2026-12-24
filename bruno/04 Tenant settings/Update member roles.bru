@@ -1,0 +1,20 @@
+meta {
+  name: Update member roles
+  type: http
+  seq: 5
+}
+
+put {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/members/{{memberId}}
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "isActive": true,
+    "roles": [
+      "PROJECT_MANAGER"
+    ]
+  }
+}

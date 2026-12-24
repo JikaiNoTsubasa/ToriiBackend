@@ -1,0 +1,11 @@
+meta {
+  name: Ticket details (B)
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantB}}/tickets/{{ticketNumberB}}
+  body: none
+  auth: inherit
+}

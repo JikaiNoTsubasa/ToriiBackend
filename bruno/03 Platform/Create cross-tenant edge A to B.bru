@@ -1,0 +1,18 @@
+meta {
+  name: Create cross-tenant edge A to B
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/platform/edges
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "sourcePartyId": {{teamAId}},
+    "targetPartyId": {{teamBId}}
+  }
+}

@@ -1,0 +1,15 @@
+meta {
+  name: Export time entries
+  type: http
+  seq: 23
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}/time-entries/export?from=2026-01-01&to=2026-12-31
+  body: none
+  auth: inherit
+}
+
+docs {
+  Returns an .xlsx workbook.
+}
