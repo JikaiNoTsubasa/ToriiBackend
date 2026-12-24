@@ -47,6 +47,7 @@ database (the existing migrations are replaced by a new initial one).
 | Features | Enabled **per tenant** only (no per-customer flag). A customer wanting more features becomes a tenant. |
 | Files | Stored under a folder per tenant. |
 | Singpass | **Removed** entirely. |
+| Audit log | Every action (data changes, sign-ins, downloads) traced append-only, readable by **super admins only**. |
 
 ## Glossary
 
@@ -283,6 +284,48 @@ database (the existing migrations are replaced by a new initial one).
   `SingpassConfigManager`, the `Singpass:*` settings, the **jose-jwt** package if nothing else
   uses it, the README section and the frontend screens / buttons.
 
+### Audit log
+
+Every action is traced in an append-only audit log, readable by **super admins only**.
+
+- R43. **What is audited**:
+  - every **data change** — creation, update and deletion (a soft delete, `IsDeleted` false →
+    true, is logged as `DELETED`; a restore as `RESTORED`) of every entity, collected
+    automatically from the EF change tracker in `ToriiDbContext.SaveChanges` so no manager can
+    forget it. Join rows (members of a party, task responsibles, roles, features) are logged as
+    `LINKED` / `UNLINKED` on their owner;
+  - **security events** that leave no data trace: `SIGNED_IN`, `SIGN_IN_FAILED` (with the email
+    typed, no password), `SIGNED_OUT`, `TOKEN_REFRESHED`, `SESSIONS_REVOKED`, `ACCESS_DENIED`
+    (a 403 on a tenant role / feature check);
+  - **downloads** of stored content: ticket and task files, raw emails (`FILE_DOWNLOADED`), and
+    the time export (`EXPORTED`).
+
+  Reads are **not** audited otherwise (lists, details). Not audited either, being derived or
+  technical data: `Notification`, `RefreshToken` rows (covered by the security events),
+  `TenantCounter`, `InboundEmail` polling state (`LastPolledAt`…), and the audit log itself.
+- R44. **Entry** (`AuditLog`): `OccurredAt` (UTC), `ActorId` (null = system or anonymous),
+  `ActorName` / `ActorEmail` (copied: they stay readable after the account changes),
+  `IsSuperAdminActor`, `Source` (`API`, `INBOUND_EMAIL` — an email processed on behalf of its
+  sender —, `WORKER`, `SEED`), `TenantId` + `TenantSlug` (tenant context, null for platform
+  actions), `Action`, `EntityType` (e.g. `Project`), `EntityId` (the key as text), `EntityLabel`
+  (a readable label when cheap: a project code, a ticket reference, a user email…), `Changes`
+  (JSON: `{ field: { from, to } }` for an update, the values for a creation / deletion),
+  `HttpMethod`, `Path`, `IpAddress`, `UserAgent`, `TraceId`.
+- R45. **Sensitive values are never stored**: `PasswordHash`, `ProtectedSecret` (mailbox
+  secrets), token values, Data Protection payloads — their change is recorded as `"(changed)"`.
+  Long texts (message / comment / description HTML) are cut to 2 000 characters.
+- R46. **Append-only**: no API updates or deletes an entry. Entries keep no foreign key (ids
+  are plain values), so deleting or anonymizing data never removes its history. A PostgreSQL
+  trigger rejects `UPDATE` / `DELETE` on `AuditLogs`, except for the retention purge.
+- R47. **Retention**: `Audit:RetentionDays` (default 365, `0` = keep forever); a daily
+  background job purges older entries (the purge is logged as one `AUDIT_PURGED` entry).
+- R48. **Atomicity**: data-change entries are written in the **same transaction** as the change:
+  if the audit row cannot be written, the change fails (no unaudited change). Security events
+  and downloads are written on their own (a failure is logged by Serilog, never blocks the user).
+- R49. **Access**: `/api/platform/audit-logs` (`SUPER_ADMIN`) only; tenant admins and every
+  tenant route get nothing (the audit log is platform data, not tenant-owned: it is not exposed
+  under `/api/t/{tenant}`). Super admin actions done under `Bypass()` are audited like the others.
+
 ## Isolation
 
 ### Tenant context
@@ -456,6 +499,15 @@ navigation replaced by `Parties`.
 
 **`TenantCounters`** — see [Per-tenant numbering](#per-tenant-numbering).
 
+**`AuditLog`** — not an `Entity`, not tenant-owned (R43–R49): `Id` (bigint identity),
+`OccurredAt`, `ActorId?`, `ActorName?`, `ActorEmail?`, `IsSuperAdminActor`, `Source`
+(`AuditSource`), `TenantId?`, `TenantSlug?`, `Action` (`AuditAction`), `EntityType?` (64),
+`EntityId?` (64), `EntityLabel?` (256), `Changes` (`jsonb`), `HttpMethod?`, `Path?` (512),
+`IpAddress?` (64), `UserAgent?` (512), `TraceId?` (128). No foreign keys. Indexes:
+`OccurredAt` (descending scans), `(TenantId, OccurredAt)`, `(ActorId, OccurredAt)`,
+`(EntityType, EntityId)`. Trigger `TR_AuditLogs_AppendOnly` rejects updates and deletes unless the
+session sets `torii.audit_purge = 'on'` (the retention job only).
+
 **Removed**: `UserRole`, `SingpassConfig`, the global code sequences / functions.
 
 **Seed**: `AdminSeeder` creates the first **super admin** (`Seed:Admin` section unchanged).
@@ -499,6 +551,9 @@ tenant).
 | GET | `/users?search=&activeOnly=&take=` | All accounts, with their tenants |
 | GET / POST / PUT / DELETE | `/users/{id}` | As today's `/api/admin/users`, `role` replaced by `isSuperAdmin` (R10) |
 | GET / POST | `/account-requests…` | Today's `/api/admin/account-requests` (R15) |
+| GET | `/audit-logs?from=&to=&tenantId=&actorId=&action=&entityType=&entityId=&source=&search=&page=&pageSize=` | `PagedResult<AuditLogListItemDto>`, newest first (`search` matches the actor, the label and the path; `pageSize` max 200) — R49 |
+| GET | `/audit-logs/{id}` | `AuditLogDto` with `changes` and the request details |
+| GET | `/audit-logs/export?…` | Same filters, CSV download (100 000 lines max) |
 
 The super admin reaches any tenant's settings through the tenant routes (R18); the platform API
 only covers what is above tenants.
@@ -568,7 +623,9 @@ Same endpoints as the README and `projects.md`, under `/api/t/{tenant}`, with:
   Project categories (also reachable from Projects for project managers).
 - Platform screens: Tenants (create with features and first admin, features toggles,
   enable / disable), Cross-tenant edges, Users, Account requests — the current admin screens moved
-  and reworked.
+  and reworked — and **Audit log** (filters by period, tenant, actor, action, entity; a side panel
+  shows an entry's field changes as a before / after table; CSV export). Also linked from a user's
+  and a tenant's details (pre-filtered).
 - Ticket screens show foreign parties as "Party · Tenant" with a distinct badge.
 - The ticket details header shows the tenant number and, next to it, the global reference with a
   copy button and an info hint ("Common reference shared with every organization on this
@@ -598,6 +655,12 @@ Checklist of what changes, to not forget any piece:
 - `ToriController.CurrentTenant`, `Program.cs` (tenant middleware, modules, removal of Singpass).
 - Singpass (R42). README: sections Authentication, Tickets, Inbound emails, Administration,
   Structure rewritten; `projects.md` amended by R31–R35.
+- Audit log (R43–R49): `ToriiDbContext.SaveChanges` (change collector, before the guard
+  returns), an `IAuditContext` scoped service (actor, source, request details, filled by a
+  middleware and by the inbound email worker / seeder), `AuthService` (security events), the file
+  download actions and the export (`FILE_DOWNLOADED` / `EXPORTED`), the authorization attributes
+  (`ACCESS_DENIED`), a retention `BackgroundService`, `AuditLogManager` +
+  `PlatformAuditLogController`.
 
 ## Implementation order
 
@@ -609,7 +672,10 @@ Checklist of what changes, to not forget any piece:
    routes under `/t/{tenant}`, notifications, files per tenant, inbound mailboxes.
 4. Projects: tenant ownership, optional customer, `PROJECT_MANAGER`, categories per tenant,
    codes per tenant.
-5. Frontend: tenant routes and switcher, settings and platform screens, then each module.
+5. Audit log (backend): `AuditLog` + migration (append-only trigger), automatic data-change
+   entries in `SaveChanges`, security events, downloads, retention job, platform API (R43–R49).
+6. Frontend: tenant routes and switcher, settings and platform screens (audit log included),
+   then each module.
 
 ## Decisions to confirm
 
@@ -619,6 +685,8 @@ Checklist of what changes, to not forget any piece:
 - R26: cross-tenant edges are created by super admins only (no self-service between tenants).
 - R31: every staff member sees every project of the tenant (no per-project membership).
 - R15: self-registration is kept, approved at platform level.
+- R43: reads are not audited (only data changes, security events and downloads); `SIGN_IN_FAILED`
+  keeps the email typed. R47: 365 days of retention by default.
 
 ## Out of scope
 
@@ -635,3 +703,5 @@ Checklist of what changes, to not forget any piece:
 - Several databases or schemas per tenant.
 - The CMDB module and any other future module (only the extension point is specified).
 - Per-tenant customization of statuses, ticket types or priorities.
+- An audit log visible to tenant admins, auditing of reads, alerts on audit events, shipping the
+  audit log to an external SIEM.
