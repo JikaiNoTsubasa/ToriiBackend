@@ -59,7 +59,7 @@ public class UserManager(ToriiDbContext db) : ToriManager(db)
             .Select(u => new AdminUserDto(
                 u.Id, u.Email, u.DisplayName, u.Position, u.AvatarUrl, u.IsSuperAdmin, u.IsActive, u.Status, u.AccountType,
                 u.TenantMemberships.Count(m => !m.IsDeleted && !m.Tenant.IsDeleted),
-                u.Customers.Count(c => !c.IsDeleted), u.CreatedAt, u.UpdatedAt, u.IsDeleted, u.DeletedAt))
+                u.Parties.Count(p => !p.IsDeleted && p.Kind == PartyKind.CUSTOMER), u.CreatedAt, u.UpdatedAt, u.IsDeleted, u.DeletedAt))
             .ToListAsync(ct);
     }
 
@@ -70,7 +70,7 @@ public class UserManager(ToriiDbContext db) : ToriManager(db)
                .Select(u => new AdminUserDto(
                    u.Id, u.Email, u.DisplayName, u.Position, u.AvatarUrl, u.IsSuperAdmin, u.IsActive, u.Status, u.AccountType,
                    u.TenantMemberships.Count(m => !m.IsDeleted && !m.Tenant.IsDeleted),
-                   u.Customers.Count(c => !c.IsDeleted), u.CreatedAt, u.UpdatedAt, u.IsDeleted, u.DeletedAt))
+                   u.Parties.Count(p => !p.IsDeleted && p.Kind == PartyKind.CUSTOMER), u.CreatedAt, u.UpdatedAt, u.IsDeleted, u.DeletedAt))
                .FirstOrDefaultAsync(ct)
            ?? throw NotFoundException.For("User", id);
 

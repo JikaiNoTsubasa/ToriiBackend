@@ -6,6 +6,7 @@ using Torii.Api.Dtos;
 using Torii.Api.Exceptions;
 using Torii.Api.Managers;
 using Torii.Api.Models;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Services.InboundMail;
 
@@ -14,7 +15,7 @@ public sealed record InboundOutcome(
     InboundEmailStatus Status,
     string? Details,
     long? AuthorId = null,
-    string? TicketNumber = null,
+    long? TicketId = null,
     long? TicketMessageId = null)
 {
     public static InboundOutcome Rejected(string details, long? authorId = null) =>
@@ -23,11 +24,14 @@ public sealed record InboundOutcome(
 
 /// <summary>
 /// Turns an email into a ticket, or into a reply on the ticket it refers to. The sender must be
-/// an active Torii user (looked up by email address); everything is done on their behalf through
-/// <see cref="TicketManager"/>, so the usual rules apply (edges, visibility, notifications).
+/// an active Torii user (looked up by email address) who can reach the mailbox's tenant;
+/// everything is done on their behalf, in that tenant, through <see cref="TicketManager"/>, so
+/// the usual rules apply (edges, visibility, notifications).
 /// </summary>
 public sealed class InboundEmailProcessor(
     ToriiDbContext db,
+    ITenantContext tenant,
+    TenantContextResolver tenants,
     TicketManager tickets,
     TicketEdgeManager edges,
     IOptions<FileStorageOptions> storageOptions,
@@ -59,16 +63,21 @@ public sealed class InboundEmailProcessor(
         if (!user.IsActive || user.Status != AccountStatus.ACTIVE)
             return InboundOutcome.Rejected($"The account of {address} is not active.", user.Id);
 
+        // From here on, the sender acts in the mailbox's tenant (their own parties, R37).
+        using var acting = await tenants.ActAsAsync(mailbox.TenantId, user.Id, ct);
+        if (acting is null)
+            return InboundOutcome.Rejected($"{address} has no access to this organization.", user.Id);
+
         var notes = new List<string>();
         try
         {
-            var referenced = await FindReferencedTicketAsync(message, ct);
+            var referenced = await FindReferencedTicketAsync(mailbox.TenantId, message, ct);
             if (referenced is not null)
             {
-                var channelId = await FindReplyChannelAsync(referenced, user.Id, mailbox.TargetCustomerId, ct);
+                var channelId = await FindReplyChannelAsync(referenced.Value, mailbox.TargetPartyId, ct);
                 if (channelId is not null)
-                    return await AddReplyAsync(referenced, channelId.Value, message, user.Id, notes, ct);
-                notes.Add($"Ticket {referenced} is not visible to the sender: a new ticket was created instead.");
+                    return await AddReplyAsync(mailbox.TenantId, referenced.Value, channelId.Value, message, user.Id, notes, ct);
+                notes.Add("The ticket this email refers to is not visible to the sender: a new ticket was created instead.");
             }
 
             return await CreateTicketAsync(mailbox, message, user.Id, notes, ct);
@@ -80,87 +89,108 @@ public sealed class InboundEmailProcessor(
         }
     }
 
-    /// <summary>Ticket tagged in the subject, or the ticket of an email this one answers.</summary>
-    private async Task<string?> FindReferencedTicketAsync(MimeMessage message, CancellationToken ct)
+    /// <summary>
+    /// Ticket tagged in the subject (the mailbox tenant's number, or the global reference), or the
+    /// ticket of an email of this mailbox's tenant that this one answers.
+    /// </summary>
+    private async Task<long?> FindReferencedTicketAsync(long tenantId, MimeMessage message, CancellationToken ct)
     {
-        if (MailContent.TicketTag(message.Subject) is { } tagged &&
-            await db.Tickets.AnyAsync(t => t.Number == tagged, ct))
-            return tagged;
+        if (MailContent.TicketTag(message.Subject) is { } tagged)
+        {
+            long? id = TicketReferences.TryNormalize(tagged, out var reference) && tagged.StartsWith("TK", StringComparison.Ordinal)
+                ? await db.Tickets.Where(t => t.Reference == reference).Select(t => (long?)t.Id).FirstOrDefaultAsync(ct)
+                : await db.TenantTickets.Where(tt => tt.TenantId == tenantId && tt.Number == tagged)
+                    .Select(tt => (long?)tt.TicketId).FirstOrDefaultAsync(ct);
+            if (id is not null)
+                return id;
+        }
 
         var ids = MailContent.ReferencedIds(message);
         if (ids.Count == 0)
             return null;
+        // Inbound emails are tenant-filtered: only this tenant's history is searched.
         return await db.InboundEmails
             .AsNoTracking()
-            .Where(e => ids.Contains(e.MessageId) && e.TicketNumber != null)
+            .Where(e => ids.Contains(e.MessageId) && e.TicketId != null)
             .OrderByDescending(e => e.Id)
-            .Select(e => e.TicketNumber)
+            .Select(e => e.TicketId)
             .FirstOrDefaultAsync(ct);
     }
 
     /// <summary>
-    /// Channel of the ticket the sender takes part in (internal threads excluded), preferring
-    /// the one with the mailbox's target customer.
+    /// Exchange channel of the ticket one of the sender's parties takes part in, preferring the
+    /// one with the mailbox's target party.
     /// </summary>
-    private Task<long?> FindReplyChannelAsync(string number, long userId, long targetCustomerId, CancellationToken ct)
-        => db.TicketChannels
+    private Task<long?> FindReplyChannelAsync(long ticketId, long targetPartyId, CancellationToken ct)
+    {
+        var partyIds = tenant.PartyIds.ToList();
+        return db.TicketChannels
             .AsNoTracking()
-            .Where(ch => ch.TicketNumber == number && !ch.IsDeleted && !ch.IsInternal &&
-                         ch.Participants.Any(p => !p.Customer.IsDeleted && p.Customer.Members.Any(u => u.Id == userId)))
-            .OrderByDescending(ch => ch.Participants.Any(p => p.CustomerId == targetCustomerId))
+            .Where(ch => ch.TicketId == ticketId && !ch.IsDeleted && !ch.IsInternal &&
+                         ch.Participants.Any(p => partyIds.Contains(p.PartyId)))
+            .OrderByDescending(ch => ch.Participants.Any(p => p.PartyId == targetPartyId))
             .ThenBy(ch => ch.Id)
             .Select(ch => (long?)ch.Id)
             .FirstOrDefaultAsync(ct);
+    }
 
     private async Task<InboundOutcome> AddReplyAsync(
-        string number, long channelId, MimeMessage message, long userId, List<string> notes, CancellationToken ct)
+        long tenantId, long ticketId, long channelId, MimeMessage message, long userId, List<string> notes, CancellationToken ct)
     {
-        var posted = await tickets.PostMessageAsync(
-            number, channelId, new PostMessageRequest(MailContent.ReplyHtml(message)), userId, ct);
-        await AttachFilesAsync(number, channelId, message, userId, notes, ct);
+        var number = await db.TenantTickets
+            .Where(tt => tt.TenantId == tenantId && tt.TicketId == ticketId)
+            .Select(tt => tt.Number)
+            .FirstAsync(ct);
+        var posted = await tickets.PostMessageAsync(number, channelId, new PostMessageRequest(MailContent.ReplyHtml(message)), ct);
+        await AttachFilesAsync(number, channelId, message, notes, ct);
 
         logger.LogInformation("Email from user {UserId} added as a reply to ticket {Number}.", userId, number);
-        return new InboundOutcome(InboundEmailStatus.REPLY_ADDED, Join(notes), userId, number, posted.Id);
+        return new InboundOutcome(InboundEmailStatus.REPLY_ADDED, Join(notes), userId, ticketId, posted.Id);
     }
 
     private async Task<InboundOutcome> CreateTicketAsync(
         InboundMailbox mailbox, MimeMessage message, long userId, List<string> notes, CancellationToken ct)
     {
+        var partyIds = tenant.PartyIds.ToList();
         var sources = await edges.QuerySendable()
-            .Where(e => e.TargetCustomerId == mailbox.TargetCustomerId && e.SourceCustomer.Members.Any(u => u.Id == userId))
-            .Select(e => e.SourceCustomerId)
+            .Where(e => e.TargetPartyId == mailbox.TargetPartyId && partyIds.Contains(e.SourcePartyId))
+            .Select(e => e.SourcePartyId)
             .Distinct()
             .ToListAsync(ct);
 
         long sourceId;
-        if (mailbox.DefaultSourceCustomerId is { } preferred && sources.Contains(preferred))
+        if (mailbox.DefaultSourcePartyId is { } preferred && sources.Contains(preferred))
             sourceId = preferred;
         else if (sources.Count == 1)
             sourceId = sources[0];
         else
             return InboundOutcome.Rejected(sources.Count == 0
-                ? "None of the sender's customers may send tickets to the mailbox's target customer."
-                : "The sender belongs to several customers allowed to send to the target: set a default source customer on the mailbox.",
+                ? "None of the sender's parties may send tickets to the mailbox's target."
+                : "The sender belongs to several parties allowed to send to the target: set a default source on the mailbox.",
                 userId);
 
         var created = await tickets.CreateAsync(new CreateTicketRequest(
             sourceId,
-            mailbox.TargetCustomerId,
+            mailbox.TargetPartyId,
             MailContent.Title(message.Subject),
             MailContent.NewTicketHtml(message),
             mailbox.DefaultType,
-            mailbox.DefaultPriority), userId, ct);
+            mailbox.DefaultPriority), ct);
 
+        var ticketId = await db.TenantTickets
+            .Where(tt => tt.TenantId == mailbox.TenantId && tt.Number == created.Number)
+            .Select(tt => tt.TicketId)
+            .FirstAsync(ct);
         var first = await db.TicketMessages
             .AsNoTracking()
-            .Where(m => m.TicketChannel.TicketNumber == created.Number && !m.TicketChannel.IsInternal)
+            .Where(m => m.TicketChannel.TicketId == ticketId && !m.TicketChannel.IsInternal)
             .OrderBy(m => m.Id)
             .Select(m => new { m.Id, m.TicketChannelId })
             .FirstAsync(ct);
-        await AttachFilesAsync(created.Number, first.TicketChannelId, message, userId, notes, ct);
+        await AttachFilesAsync(created.Number, first.TicketChannelId, message, notes, ct);
 
         logger.LogInformation("Ticket {Number} created from an email of user {UserId}.", created.Number, userId);
-        return new InboundOutcome(InboundEmailStatus.TICKET_CREATED, Join(notes), userId, created.Number, first.Id);
+        return new InboundOutcome(InboundEmailStatus.TICKET_CREATED, Join(notes), userId, ticketId, first.Id);
     }
 
     /// <summary>
@@ -168,7 +198,7 @@ public sealed class InboundEmailProcessor(
     /// are skipped, and a failure only adds a note: the ticket / reply is already saved.
     /// </summary>
     private async Task AttachFilesAsync(
-        string number, long channelId, MimeMessage message, long userId, List<string> notes, CancellationToken ct)
+        string number, long channelId, MimeMessage message, List<string> notes, CancellationToken ct)
     {
         var maxBytes = storageOptions.Value.MaxFileSizeBytes;
         var files = new List<IFormFile>();
@@ -194,7 +224,7 @@ public sealed class InboundEmailProcessor(
             }
 
             if (files.Count > 0)
-                await tickets.UploadFilesAsync(number, channelId, files, userId, ct);
+                await tickets.UploadFilesAsync(number, channelId, files, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

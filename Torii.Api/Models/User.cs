@@ -39,8 +39,8 @@ public class User: Entity
     /// <summary>Refresh tokens issued to this user.</summary>
     public ICollection<RefreshToken> RefreshTokens { get; set; } = [];
 
-    /// <summary>Customers the user is a member of (N-N through CustomerMembers).</summary>
-    public ICollection<Customer> Customers { get; set; } = [];
+    /// <summary>Parties (teams / customers, of any tenant) the user is a member of (N-N through PartyMembers).</summary>
+    public ICollection<Party> Parties { get; set; } = [];
 
     /// <summary>Tenants the user works for (staff memberships).</summary>
     public ICollection<TenantMember> TenantMemberships { get; set; } = [];

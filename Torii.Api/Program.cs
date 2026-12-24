@@ -41,7 +41,7 @@ try
     builder.Services.AddScoped<IAuthService, AuthService>();
     builder.Services.AddScoped<AdminSeeder>();
     builder.Services.AddScoped<TicketManager>();
-    builder.Services.AddScoped<CustomerManager>();
+    builder.Services.AddScoped<PartyManager>();
     builder.Services.AddScoped<UserManager>();
     builder.Services.AddScoped<TicketEdgeManager>();
     builder.Services.AddScoped<ProfileManager>();

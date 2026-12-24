@@ -3,7 +3,7 @@ using Torii.Api.Models;
 
 namespace Torii.Api.Dtos;
 
-/// <summary>The signed-in user's own profile.</summary>
+/// <summary>The signed-in user's own profile, with their parties (teams / customers) in every tenant.</summary>
 public record ProfileDto(
     long Id,
     string Email,
@@ -13,7 +13,7 @@ public record ProfileDto(
     bool HasCustomAvatar,
     bool IsSuperAdmin,
     DateTime CreatedAt,
-    IReadOnlyList<CustomerRefDto> Customers);
+    IReadOnlyList<PartyRefDto> Parties);
 
 public record UpdateProfileRequest(
     [Required, MaxLength(128)] string DisplayName,

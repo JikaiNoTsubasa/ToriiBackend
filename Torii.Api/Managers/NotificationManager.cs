@@ -9,12 +9,14 @@ namespace Torii.Api.Managers;
 
 /// <summary>
 /// In-app notifications: created when a message lands in a channel (new ticket / channel,
-/// reply or forward), for
-/// every member of the channel's customers but its author, and when someone requests an
-/// account, for every administrator; listed / counted / marked read by their recipient.
-/// A message notification is only shown while its channel is still visible to the recipient
-/// (same rule as the tickets), so a removed member stops seeing message previews; an account
-/// request only while it is still pending.
+/// reply or forward), for every member of the channel's parties but its author, and when
+/// someone requests an account, for every super admin; listed / counted / marked read by their
+/// recipient. Each notification belongs to a tenant (R38): the tenant of the recipient's party
+/// for messages (a user in two tenants of a shared channel gets one per tenant), null for the
+/// platform ones (account requests). A tenant's bell lists its notifications plus the platform
+/// ones. A message notification is only shown while its channel is still visible to the
+/// recipient through a party of that tenant, so a removed member stops seeing message previews;
+/// an account request only while it is still pending.
 /// </summary>
 public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
 {
@@ -22,14 +24,18 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
     public const int MaxTake = 50;
     private const int PreviewLength = 140;
 
-    /// <summary>The user's notifications that are still relevant to them (see the class summary).</summary>
-    private IQueryable<Notification> QueryFor(long userId) =>
+    /// <summary>
+    /// The user's notifications of <paramref name="tenantId"/> plus the platform ones (only the
+    /// platform ones when null) that are still relevant to them (see the class summary).
+    /// </summary>
+    private IQueryable<Notification> QueryFor(long userId, long? tenantId) =>
         _dbContext.Notifications.Where(n =>
             n.UserId == userId &&
+            (n.TenantId == null || n.TenantId == tenantId) &&
             ((n.Type == NotificationType.MESSAGE_POSTED &&
               !n.TicketChannel!.IsDeleted &&
               n.TicketChannel.Participants.Any(p =>
-                  !p.Customer.IsDeleted && p.Customer.Members.Any(u => u.Id == userId))) ||
+                  p.Party.TenantId == n.TenantId && !p.Party.IsDeleted && p.Party.Members.Any(u => u.Id == userId))) ||
              (n.Type == NotificationType.ACCOUNT_REQUESTED &&
               n.Actor.Status == AccountStatus.PENDING && !n.Actor.IsDeleted) ||
              ((n.Type == NotificationType.TASK_ASSIGNED || n.Type == NotificationType.TASK_COMMENTED) &&
@@ -132,34 +138,38 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
 
     /// <summary>
     /// Notifies the message <paramref name="messageId"/>, just saved in <paramref name="channelId"/>
-    /// by <paramref name="authorId"/>: an unread notification of the same channel is bumped,
-    /// otherwise one is created. The author's own unread notifications of the channel are
-    /// marked read (replying means the channel was read).
+    /// by <paramref name="authorId"/>, to the members of the channel's live parties, once per
+    /// (recipient, tenant of their party): an unread notification of the same channel and tenant
+    /// is bumped, otherwise one is created. The author's own unread notifications of the channel
+    /// are marked read (replying means the channel was read).
     /// </summary>
     public async Task NotifyMessageAsync(
-        string ticketNumber, long channelId, long messageId, long authorId, CancellationToken ct = default)
+        long ticketId, long channelId, long messageId, long authorId, CancellationToken ct = default)
     {
-        var recipientIds = await _dbContext.ChannelParticipants
-            .Where(p => p.TicketChannelId == channelId && !p.Customer.IsDeleted)
-            .SelectMany(p => p.Customer.Members)
-            .Where(u => u.Id != authorId && u.IsActive && !u.IsDeleted)
-            .Select(u => u.Id)
+        var recipients = await _dbContext.ChannelParticipants
+            .Where(p => p.TicketChannelId == channelId && !p.Party.IsDeleted)
+            .SelectMany(p => p.Party.Members, (p, u) => new { u.Id, u.IsActive, u.IsDeleted, p.Party.TenantId })
+            .Where(r => r.Id != authorId && r.IsActive && !r.IsDeleted)
+            .Select(r => new { UserId = r.Id, r.TenantId })
             .Distinct()
             .ToListAsync(ct);
+        var recipientIds = recipients.Select(r => r.UserId).Distinct().ToList();
 
         var unread = await _dbContext.Notifications
             .Where(n => n.TicketChannelId == channelId && n.ReadAt == null && n.Type == NotificationType.MESSAGE_POSTED)
             .Where(n => recipientIds.Contains(n.UserId) || n.UserId == authorId)
             .ToListAsync(ct);
-        var unreadByUser = unread.ToDictionary(n => n.UserId);
 
         var now = DateTime.UtcNow;
-        if (unreadByUser.TryGetValue(authorId, out var own))
+        foreach (var own in unread.Where(n => n.UserId == authorId))
             own.ReadAt = now;
 
-        foreach (var userId in recipientIds)
+        var unreadByRecipient = unread
+            .Where(n => n.UserId != authorId)
+            .ToDictionary(n => (n.UserId, n.TenantId));
+        foreach (var recipient in recipients)
         {
-            if (unreadByUser.TryGetValue(userId, out var existing))
+            if (unreadByRecipient.TryGetValue((recipient.UserId, recipient.TenantId), out var existing))
             {
                 existing.Count++;
                 existing.LastMessageId = messageId;
@@ -170,9 +180,10 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
             {
                 _dbContext.Notifications.Add(new Notification
                 {
-                    UserId = userId,
+                    UserId = recipient.UserId,
+                    TenantId = recipient.TenantId,
                     Type = NotificationType.MESSAGE_POSTED,
-                    TicketNumber = ticketNumber,
+                    TicketId = ticketId,
                     TicketChannelId = channelId,
                     LastMessageId = messageId,
                     ActorId = authorId,
@@ -184,10 +195,16 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
         await _dbContext.SaveChangesAsync(ct);
     }
 
-    /// <summary>Latest notifications, newest first (<paramref name="unreadOnly"/> hides read ones).</summary>
-    public async Task<NotificationListDto> ListAsync(long userId, bool unreadOnly, int? take, CancellationToken ct = default)
+    /// <summary>
+    /// Latest notifications of <paramref name="tenantId"/> plus the platform ones (only those when
+    /// null), newest first (<paramref name="unreadOnly"/> hides read ones). Ticket fields are those
+    /// of the notification's tenant (its number), counterparts are the parties that are not the
+    /// user's in that tenant.
+    /// </summary>
+    public async Task<NotificationListDto> ListAsync(
+        long userId, long? tenantId, bool unreadOnly, int? take, CancellationToken ct = default)
     {
-        var query = QueryFor(userId).AsNoTracking();
+        var query = QueryFor(userId, tenantId).AsNoTracking();
         if (unreadOnly)
             query = query.Where(n => n.ReadAt == null);
 
@@ -198,7 +215,10 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
             {
                 n.Id,
                 n.Type,
-                n.TicketNumber,
+                TicketNumber = n.Ticket == null
+                    ? null
+                    : n.Ticket.TenantTickets.Where(tt => tt.TenantId == n.TenantId).Select(tt => tt.Number).FirstOrDefault(),
+                TicketReference = n.Ticket == null ? null : n.Ticket.Reference,
                 TicketTitle = n.Ticket == null ? null : n.Ticket.Title,
                 n.TicketChannelId,
                 IsInternal = n.TicketChannel != null && n.TicketChannel.IsInternal,
@@ -207,8 +227,8 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
                 Counterparts = n.TicketChannel == null
                     ? new List<string>()
                     : n.TicketChannel.Participants
-                        .Where(p => !p.Customer.Members.Any(u => u.Id == userId))
-                        .Select(p => p.Customer.Name)
+                        .Where(p => p.Party.TenantId != n.TenantId || !p.Party.Members.Any(u => u.Id == userId))
+                        .Select(p => p.Party.Name)
                         .ToList(),
                 Actor = new UserRefDto(n.Actor.Id, n.Actor.DisplayName, n.Actor.AvatarUrl),
                 ActorEmail = n.Actor.Email,
@@ -239,22 +259,22 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
                 if (preview.Length == 0 && n.ForwardedContent is not null)
                     preview = Excerpt(n.ForwardedContent);
                 return new NotificationDto(
-                    n.Id, n.Type, n.TicketNumber, n.TicketTitle, n.TicketChannelId,
+                    n.Id, n.Type, n.TicketNumber, n.TicketReference, n.TicketTitle, n.TicketChannelId,
                     string.Join(", ", n.Counterparts.Order()),
                     n.Actor, preview, n.ForwardedContent is not null, n.IsInternal, n.IsNewTicket, n.Count, n.CreatedAt, n.ReadAt,
                     n.ProjectCode, n.TaskCode, n.TaskTitle);
             })
             .ToList();
 
-        return new NotificationListDto(items, await CountUnreadAsync(userId, ct));
+        return new NotificationListDto(items, await CountUnreadAsync(userId, tenantId, ct));
     }
 
-    public Task<int> CountUnreadAsync(long userId, CancellationToken ct = default)
-        => QueryFor(userId).CountAsync(n => n.ReadAt == null, ct);
+    public Task<int> CountUnreadAsync(long userId, long? tenantId, CancellationToken ct = default)
+        => QueryFor(userId, tenantId).CountAsync(n => n.ReadAt == null, ct);
 
-    public async Task<UnreadSummaryDto> GetUnreadSummaryAsync(long userId, CancellationToken ct = default)
+    public async Task<UnreadSummaryDto> GetUnreadSummaryAsync(long userId, long? tenantId, CancellationToken ct = default)
     {
-        var unread = QueryFor(userId).Where(n => n.ReadAt == null);
+        var unread = QueryFor(userId, tenantId).Where(n => n.ReadAt == null);
         return new UnreadSummaryDto(
             await unread.CountAsync(ct),
             await unread.MaxAsync(n => (DateTime?)n.CreatedAt, ct));
@@ -282,9 +302,10 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
             .Where(n => n.UserId == userId && n.ProjectTask!.Code == taskCode && n.ReadAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadAt, DateTime.UtcNow), ct);
 
-    public Task MarkAllReadAsync(long userId, CancellationToken ct = default)
+    /// <summary>Marks read the notifications of the tenant and the platform ones (only those when null).</summary>
+    public Task MarkAllReadAsync(long userId, long? tenantId, CancellationToken ct = default)
         => _dbContext.Notifications
-            .Where(n => n.UserId == userId && n.ReadAt == null)
+            .Where(n => n.UserId == userId && n.ReadAt == null && (n.TenantId == null || n.TenantId == tenantId))
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadAt, DateTime.UtcNow), ct);
 
     /// <summary>Plain-text excerpt of rich text (tags stripped, whitespace collapsed).</summary>

@@ -33,10 +33,10 @@ public class ProfileManager(ToriiDbContext db, IFileStorage storage) : ToriManag
                    u.AvatarStorageKey != null,
                    u.IsSuperAdmin,
                    u.CreatedAt,
-                   u.Customers
-                       .Where(c => !c.IsDeleted)
-                       .OrderBy(c => c.Name)
-                       .Select(c => new CustomerRefDto(c.Id, c.Name))
+                   u.Parties
+                       .Where(p => !p.IsDeleted && !p.Tenant.IsDeleted)
+                       .OrderBy(p => p.Tenant.Name).ThenBy(p => p.Kind).ThenBy(p => p.Name)
+                       .Select(p => new PartyRefDto(p.Id, p.Name, p.Kind, p.TenantId, p.Tenant.Name))
                        .ToList()))
                .FirstOrDefaultAsync(ct)
            ?? throw NotFoundException.For("User", userId);
@@ -88,7 +88,7 @@ public class ProfileManager(ToriiDbContext db, IFileStorage storage) : ToriManag
 
         var user = await FindAsync(userId, ct);
         content.Position = 0;
-        var key = await storage.SaveAsync(content, ct);
+        var key = await storage.SaveAsync(null, content, ct);
         var previousKey = user.AvatarStorageKey;
 
         user.AvatarStorageKey = key;

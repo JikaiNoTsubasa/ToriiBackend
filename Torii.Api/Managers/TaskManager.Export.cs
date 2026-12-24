@@ -60,7 +60,7 @@ public partial class TaskManager
             {
                 t.Id,
                 t.Code,
-                t.TicketNumber,
+                TicketNumber = t.Ticket == null ? null : t.Ticket.Reference,
                 t.Title,
                 t.FolderId,
                 t.Position,

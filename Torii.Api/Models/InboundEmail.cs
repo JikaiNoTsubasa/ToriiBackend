@@ -23,9 +23,12 @@ public enum InboundEmailStatus
 /// Log of an email read from a mailbox: deduplicates emails (by Message-ID), keeps the raw
 /// <c>.eml</c> in the file storage for inspection and retry, and links the ticket it produced.
 /// </summary>
-public class InboundEmail
+public class InboundEmail : ITenantOwned
 {
     public long Id { get; set; }
+
+    /// <summary>Tenant of the mailbox (denormalized so the tenant query filter applies).</summary>
+    public long TenantId { get; set; }
 
     public long MailboxId { get; set; }
     public InboundMailbox Mailbox { get; set; } = null!;
@@ -60,7 +63,7 @@ public class InboundEmail
     public User? Author { get; set; }
 
     /// <summary>Ticket created or replied to.</summary>
-    public string? TicketNumber { get; set; }
+    public long? TicketId { get; set; }
     public Ticket? Ticket { get; set; }
 
     public long? TicketMessageId { get; set; }

@@ -3,13 +3,17 @@ using Microsoft.AspNetCore.Mvc;
 using Torii.Api.Dtos;
 using Torii.Api.Managers;
 using Torii.Api.Models;
+using Torii.Api.Services.Tenancy;
 
-namespace Torii.Api.Controllers.Admin;
+namespace Torii.Api.Controllers.Tenants;
 
-/// <summary>Inbound mailboxes: emails read over IMAP become tickets (super admins until they move to the tenant settings).</summary>
-[Authorize(Roles = PlatformRoles.SuperAdmin)]
-[Route("api/admin/inbound-mailboxes")]
-public class AdminInboundMailboxController(InboundMailboxManager mailboxes) : ToriController
+/// <summary>Inbound mailboxes of a tenant: emails read over IMAP become tickets (tenant admins).</summary>
+[Authorize]
+[RequireStaff]
+[RequireTenantRole(TenantRole.TENANT_ADMIN)]
+[RequireFeature(Feature.TICKETS)]
+[Route("api/t/{tenant}/settings/inbound-mailboxes")]
+public class TenantInboundMailboxController(InboundMailboxManager mailboxes) : ToriController
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<InboundMailboxDto>>> List(CancellationToken ct)

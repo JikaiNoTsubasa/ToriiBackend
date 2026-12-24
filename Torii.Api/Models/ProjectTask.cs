@@ -45,7 +45,7 @@ public class ProjectTask : Entity
     /// Ticket this root task was created for (optional; never set on a subtask). A ticket has at
     /// most one live task (unique index), so a deleted task frees its ticket.
     /// </summary>
-    public string? TicketNumber { get; set; }
+    public long? TicketId { get; set; }
     public Ticket? Ticket { get; set; }
 
     /// <summary>

@@ -41,7 +41,15 @@ public class Notification
 
     public NotificationType Type { get; set; }
 
-    public string? TicketNumber { get; set; }
+    /// <summary>
+    /// Tenant the notification belongs to: the tenant of the recipient's party (ticket
+    /// notifications) or of the project (task notifications); null for platform notifications
+    /// (ACCOUNT_REQUESTED). Links are built with this tenant's slug and ticket number.
+    /// </summary>
+    public long? TenantId { get; set; }
+    public Tenant? Tenant { get; set; }
+
+    public long? TicketId { get; set; }
     public Ticket? Ticket { get; set; }
 
     public long? TicketChannelId { get; set; }

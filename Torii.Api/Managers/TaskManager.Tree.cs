@@ -147,7 +147,7 @@ public partial class TaskManager
                          ?? throw new ValidationException("The target parent task does not exist in this project.");
             if (parent.Id == task.Id || tree.DescendantIds(task.Id).Contains(parent.Id))
                 throw new ValidationException("A task cannot be moved under itself or one of its subtasks.");
-            if (task.TicketNumber is not null)
+            if (task.TicketId is not null)
                 throw new ValidationException("A task linked to a ticket stays a top-level task.");
             newParentId = parent.Id;
 

@@ -317,26 +317,27 @@ bool HasFeature(Feature feature)
   applies to **every** `ITenantOwned` entity, in a loop in `OnModelCreating`:
   `e => e.TenantId == _tenant.TenantId`. With no tenant resolved (`TenantId == null`) the filter
   matches **nothing** (fail closed).
-- Tenant-owned (filtered): `TenantMember`, `Party` (teams, customers), `InboundMailbox`, `InboundEmail`, `ProjectCategory`, `Project`, `ProjectTask`,
-  `TaskCategory`, `TaskFolder`, `TimeEntry`, `TaskComment`, `TaskFile`, `TaskActivity`,
-  `TenantTicket`. The `TenantId` of child tables (tasks, comments…) is denormalized on purpose:
+- Tenant-owned (filtered): `TenantMember`, `InboundMailbox`, `InboundEmail`, `ProjectCategory`,
+  `Project`, `ProjectTask`, `TaskCategory`, `TaskFolder`, `TimeEntry`, `TaskComment`, `TaskFile`,
+  `TaskActivity`. The `TenantId` of child tables (tasks, comments…) is denormalized on purpose:
   every `DbSet` queried directly is then filtered, without relying on the parent's navigation.
 - **Not** filtered (shared across tenants or platform-level): `Tenant`, `TenantFeature`, `User`,
   `RefreshToken`, `Ticket`, `TicketChannel`, `ChannelParticipant`, `TicketMessage`,
   `TicketActivity`, `ChannelFile`, `StoredFile`, `TicketEdge`, `Notification` (filtered by
   hand: `UserId` + `TenantId`). Access to these MUST go through the visibility queries (R25,
   edge managers) — never a raw `DbSet` in a controller.
-- `PartyMembers` is filtered through `Party`; joins from shared entities to parties of other
-  tenants (a channel's foreign participant) MUST use `IgnoreQueryFilters()` in one well-named
-  helper (`TicketManager.LoadParticipantsAsync`), since a filtered navigation would silently drop
-  the foreign party.
+- `Party` and `TenantTicket` carry a `TenantId` but are **not** filtered either (decision taken
+  during the implementation): parties of other tenants show up in shared channels, cross-tenant
+  edges and notifications, and a filtered required navigation (`ChannelParticipant.Party`) would
+  silently drop them; bringing another tenant into a channel writes that tenant's
+  `TenantTicket`. Their managers (`PartyManager`, `TicketManager`, `TicketEdgeManager`) filter on
+  the tenant and on `ITenantContext.PartyIds` explicitly.
 - Platform managers (super admin: tenants, users, cross-tenant edges) use
-  `IgnoreQueryFilters()` explicitly; it MUST NOT appear in tenant-scoped managers except in the
-  helpers named above.
+  `IgnoreQueryFilters()` explicitly; it MUST NOT appear in tenant-scoped managers.
 
 ### Write guard
 
-A `SaveChanges` interceptor (`TenantWriteGuard`):
+`ToriiDbContext.SaveChanges` / `SaveChangesAsync` run a guard (`GuardTenantWrites`):
 
 - on insert of an `ITenantOwned` entity with `TenantId == 0`, sets it from the context (no
   context → throws `InvalidOperationException`);
@@ -358,10 +359,13 @@ target party, a team member) is checked by the managers (R22, R31, R36) and retu
   year simply starts a new row at 1.
 - A default value cannot read another column, so the code is set by a `BEFORE INSERT` trigger
   on each table, formatting the value:
-  - `TenantTickets`: `y := extract(year from now() at time zone 'utc')`,
-    `NEW."Number" := 'T' || lpad((y % 100)::text, 2, '0') || lpad(next_tenant_value(NEW."TenantId", 'TICKET', y)::text, 6, '0')`;
-  - `Projects` / `ProjectTasks`: `'PRJ' || lpad(next_tenant_value(NEW."TenantId", 'PROJECT', 0)::text, 6, '0')`
+  - `TenantTickets` (`set_tenant_ticket_number()`): `y := extract(year from now() at time zone
+    'utc')`, `n := next_tenant_value(NEW."TenantId", 'TICKET', y)`,
+    `NEW."Number" := 'T' || lpad((y % 100)::text, 2, '0') || lpad(n::text, greatest(6, length(n::text)), '0')`;
+  - `Projects` / `ProjectTasks`: `'PRJ'` + the `PROJECT` counter (year 0), same padding
     (`'TA'` / `'TASK'` for tasks).
+
+  `lpad` alone would truncate past 999999: the padding is always `greatest(6, length(n))`.
 
   EF keeps the current pattern: private setter, `ValueGeneratedOnAdd()`, the value is read back
   through `RETURNING`.
@@ -470,9 +474,11 @@ No tenant is seeded: the super admin creates S2i Evolution from the platform scr
 
 Existing tenant-scoped routes move under `/api/t/{tenant}` unchanged otherwise:
 `/api/tickets/…` → `/api/t/{tenant}/tickets/…`, `/api/projects/…` →
-`/api/t/{tenant}/projects/…`, `/api/dashboard`, `/api/notifications` likewise. Ticket routes
-use the tenant number (R28). `channelId` / `partyId` values stay global ids, always checked
-against the context.
+`/api/t/{tenant}/projects/…`, `/api/dashboard` likewise. Ticket routes use the tenant number
+(R27). `channelId` / `partyId` values stay global ids, always checked against the context.
+Notifications are served on both `/api/t/{tenant}/notifications` (the tenant's + the platform
+ones, R38) and `/api/notifications` (platform ones only, e.g. for a super admin outside any
+tenant).
 
 ### `/api/me`
 

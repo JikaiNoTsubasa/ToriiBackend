@@ -8,6 +8,7 @@ using Torii.Api.Dtos;
 using Torii.Api.Exceptions;
 using Torii.Api.Models;
 using Torii.Api.Services;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Managers;
 
@@ -25,6 +26,7 @@ public partial class TaskManager(
     TaskCategoryManager categories,
     TaskFolderManager folders,
     TicketManager tickets,
+    ITenantContext tenant,
     IFileStorage storage,
     IOptions<FileStorageOptions> storageOptions,
     NotificationManager notifications) : ToriManager(db)
@@ -39,7 +41,7 @@ public partial class TaskManager(
     private IQueryable<User> AssignableUsers(long customerId)
         => _dbContext.Users.Where(u =>
             u.IsActive && !u.IsDeleted && u.Status == AccountStatus.ACTIVE
-            && u.Customers.Any(c => c.Id == customerId));
+            && u.Parties.Any(p => p.Id == customerId));
 
     /// <summary>Assignable users of the project, by name.</summary>
     public async Task<IReadOnlyList<UserRefDto>> ListMembersAsync(string projectCode, long userId, CancellationToken ct = default)
@@ -77,13 +79,14 @@ public partial class TaskManager(
         long? parentId = null;
         long? folderId = null;
         var ticketNumber = string.IsNullOrWhiteSpace(request.TicketNumber) ? null : request.TicketNumber.Trim();
+        long? ticketId = null;
         if (string.IsNullOrWhiteSpace(request.ParentCode))
         {
             folderId = request.FolderId;
             if (folderId is { } id)
                 await folders.EnsureExistsAsync(project.Id, id, ct);
             if (ticketNumber is not null)
-                await EnsureTicketLinkableAsync(ticketNumber, project.CustomerId, userId, ct);
+                ticketId = await EnsureTicketLinkableAsync(ticketNumber, project.CustomerId, ct);
         }
         else if (ticketNumber is not null)
         {
@@ -107,7 +110,7 @@ public partial class TaskManager(
             ProjectId = project.Id,
             ParentId = parentId,
             FolderId = folderId,
-            TicketNumber = ticketNumber,
+            TicketId = ticketId,
             Position = await SiblingsOf(project.Id, parentId, folderId).CountAsync(ct),
             Title = title,
             Description = description,
@@ -361,7 +364,7 @@ public partial class TaskManager(
                                t.Comments.Count(c => !c.IsDeleted),
                                t.UpdatedAt),
                            t.Description,
-                           t.TicketNumber,
+                           t.TicketId,
                            CreatedBy = new UserRefDto(t.CreatedBy.Id, t.CreatedBy.DisplayName, t.CreatedBy.AvatarUrl),
                            t.CreatedAt,
                        })
@@ -372,7 +375,7 @@ public partial class TaskManager(
         var r = task.Row;
         var ancestors = tree.AncestorsOf(r.Id).Select(a => new TaskRefDto(a.Code, a.Title)).ToList();
         int? remaining = r.EstimatedMinutes is { } estimate ? estimate - tree.ChildEstimateSum(r.Id) : null;
-        var ticket = task.TicketNumber is { } number ? await VisibleTicketAsync(number, userId, ct) : null;
+        var ticket = task.TicketId is { } linkedTicketId ? await VisibleTicketAsync(linkedTicketId, ct) : null;
 
         return new TaskDetailsDto(
             r.Id, r.Code, r.ParentId, r.FolderId, r.Position, r.Title, task.Description, r.Status, r.Category, r.Responsibles,

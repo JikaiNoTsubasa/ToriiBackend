@@ -75,10 +75,21 @@ public partial class TenantManager(ToriiDbContext db, ITenantContext tenant, Use
         _dbContext.Tenants.Add(created);
         await _dbContext.SaveChangesAsync(ct);
 
+        // R3: every tenant starts with a team named after it (an ordinary team afterwards).
+        var defaultTeam = new Team
+        {
+            TenantId = created.Id,
+            Name = name,
+            CreatedById = actorId,
+            UpdatedAt = null,
+        };
+        _dbContext.Parties.Add(defaultTeam);
+
         if (!string.IsNullOrWhiteSpace(request.FirstAdminEmail))
         {
             var admin = await users.FindOrCreateAsync(
                 request.FirstAdminEmail, request.FirstAdminDisplayName, request.FirstAdminPassword, actorId, ct);
+            defaultTeam.Members.Add(admin);
             using (tenant.Bypass())
             {
                 _dbContext.TenantMembers.Add(new TenantMember
@@ -91,6 +102,10 @@ public partial class TenantManager(ToriiDbContext db, ITenantContext tenant, Use
                 });
                 await _dbContext.SaveChangesAsync(ct);
             }
+        }
+        else
+        {
+            await _dbContext.SaveChangesAsync(ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -132,6 +147,18 @@ public partial class TenantManager(ToriiDbContext db, ITenantContext tenant, Use
         return await GetAsync(id, ct);
     }
 
+    /// <summary>Live teams and customers of a tenant (to build cross-tenant edges).</summary>
+    public async Task<IReadOnlyList<PartyRefDto>> ListPartiesAsync(long id, CancellationToken ct = default)
+    {
+        await GetAsync(id, ct);
+        return await _dbContext.Parties
+            .AsNoTracking()
+            .Where(p => p.TenantId == id && !p.IsDeleted)
+            .OrderBy(p => p.Kind).ThenBy(p => p.Name)
+            .Select(TicketEdgeManager.ToPartyRef)
+            .ToListAsync(ct);
+    }
+
     /// <summary>Soft delete: the tenant becomes unreachable, its slug stays reserved.</summary>
     public async Task DeleteAsync(long id, long actorId, CancellationToken ct = default)
     {
@@ -144,8 +171,9 @@ public partial class TenantManager(ToriiDbContext db, ITenantContext tenant, Use
     }
 
     /// <summary>
-    /// The user and the tenants they can reach: live and active tenants where they are an active
-    /// staff member, and every live tenant for a super admin (disabled ones included).
+    /// The user and the tenants they can reach (R20): live and active tenants where they are an
+    /// active staff member or a member of a live customer (portal user), and every live tenant for
+    /// a super admin (disabled ones included); with their parties and unread notifications.
     /// </summary>
     public async Task<MeDto> GetMeAsync(long userId, CancellationToken ct = default)
     {
@@ -163,25 +191,42 @@ public partial class TenantManager(ToriiDbContext db, ITenantContext tenant, Use
         var rolesByTenant = memberships.ToDictionary(m => m.TenantId, m => m.Roles);
         var memberTenantIds = rolesByTenant.Keys.ToList();
 
+        // Customers grant access as portal users (R17); teams only count for staff members (R22).
+        var parties = await _dbContext.Parties
+            .AsNoTracking()
+            .Where(p => !p.IsDeleted && !p.Tenant.IsDeleted && p.Members.Any(u => u.Id == userId))
+            .Select(TicketEdgeManager.ToPartyRef)
+            .ToListAsync(ct);
+        var partiesByTenant = parties
+            .Where(p => p.Kind == PartyKind.CUSTOMER || rolesByTenant.ContainsKey(p.TenantId))
+            .ToLookup(p => p.TenantId);
+        var portalTenantIds = partiesByTenant.Select(g => g.Key).ToList();
+
         var reachable = user.IsSuperAdmin
             ? Live
-            : Live.Where(t => t.IsActive && memberTenantIds.Contains(t.Id));
+            : Live.Where(t => t.IsActive && (memberTenantIds.Contains(t.Id) || portalTenantIds.Contains(t.Id)));
         var tenants = await reachable
             .AsNoTracking()
             .OrderBy(t => t.Name)
             .Select(t => new { t.Id, t.Slug, t.Name, t.IsActive, Features = t.Features.Select(f => f.Feature).ToList() })
             .ToListAsync(ct);
 
+        var unread = await _dbContext.Notifications
+            .Where(n => n.UserId == userId && n.ReadAt == null && n.TenantId != null)
+            .GroupBy(n => n.TenantId!.Value)
+            .Select(g => new { TenantId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.TenantId, g => g.Count, ct);
+
         var items = tenants.Select(t =>
         {
             var features = t.Features.ToHashSet();
             var isStaff = rolesByTenant.TryGetValue(t.Id, out var held);
-            var roles = (user.IsSuperAdmin ? Enum.GetValues<TenantRole>() : held!.AsEnumerable())
-                .Where(r => TenantRoles.IsAvailable(r, features))
-                .Order()
-                .ToList();
-            // Notifications are not tenant-scoped yet (phase 3 of docs/multi-tenant.md).
-            return new MeTenantDto(t.Id, t.Slug, t.Name, t.IsActive, t.Features.Order().ToList(), isStaff, roles, 0);
+            IEnumerable<TenantRole> granted = user.IsSuperAdmin ? Enum.GetValues<TenantRole>() : held ?? [];
+            var roles = granted.Where(r => TenantRoles.IsAvailable(r, features)).Order().ToList();
+            return new MeTenantDto(
+                t.Id, t.Slug, t.Name, t.IsActive, t.Features.Order().ToList(), isStaff, roles,
+                partiesByTenant[t.Id].OrderBy(p => p.Kind).ThenBy(p => p.Name).ToList(),
+                unread.GetValueOrDefault(t.Id));
         }).ToList();
 
         return new MeDto(UserDto.From(user), user.IsSuperAdmin, items);

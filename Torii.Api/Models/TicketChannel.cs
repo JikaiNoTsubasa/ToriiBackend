@@ -1,18 +1,18 @@
 namespace Torii.Api.Models;
 
 /// <summary>
-/// (Bidirectional) exchange channel of a ticket between customers. The parties
-/// are held by <see cref="Participants"/> (one row per customer).
-/// An <see cref="IsInternal"/> channel is a customer's private thread on the ticket instead:
-/// one participant (that customer), seen by its members only, without status.
+/// (Bidirectional) exchange channel of a ticket between parties (teams / customers, possibly
+/// of different tenants), held by <see cref="Participants"/> (one row per party).
+/// An <see cref="IsInternal"/> channel is a party's private thread on the ticket instead:
+/// one participant (that party), seen by its members only, without status.
 /// </summary>
 public class TicketChannel : Entity
 {
-    public string TicketNumber { get; set; } = null!;
+    public long TicketId { get; set; }
     public Ticket Ticket { get; set; } = null!;
 
     /// <summary>
-    /// Internal thread of its single participant (at most one per ticket and customer): not an
+    /// Internal thread of its single participant (at most one per ticket and party): not an
     /// exchange, so it neither grants access to the ticket nor counts in statuses / dashboards.
     /// </summary>
     public bool IsInternal { get; set; }

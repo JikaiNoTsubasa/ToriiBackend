@@ -49,6 +49,7 @@ public record TenantMemberDto(
     string Email,
     bool IsActive,
     IReadOnlyList<TenantRole> Roles,
+    IReadOnlyList<PartyRefDto> Teams,
     DateTime CreatedAt);
 
 /// <summary>
@@ -69,8 +70,9 @@ public record UpdateTenantMemberRequest(
 public record MeDto(UserDto User, bool IsSuperAdmin, IReadOnlyList<MeTenantDto> Tenants);
 
 /// <summary>
-/// A tenant the user can reach: as staff (<see cref="IsStaff"/>, with <see cref="Roles"/>) or as
-/// super admin. <see cref="Roles"/> are the effective ones (feature enabled).
+/// A tenant the user can reach: as staff (<see cref="IsStaff"/>, with <see cref="Roles"/>), as a
+/// portal user (member of one of its customers, see <see cref="Parties"/>) or as super admin.
+/// <see cref="Roles"/> are the effective ones (feature enabled).
 /// </summary>
 public record MeTenantDto(
     long Id,
@@ -80,4 +82,5 @@ public record MeTenantDto(
     IReadOnlyList<Feature> Features,
     bool IsStaff,
     IReadOnlyList<TenantRole> Roles,
+    IReadOnlyList<PartyRefDto> Parties,
     int UnreadNotifications);

@@ -7,18 +7,24 @@ public sealed class TenantContext : ITenantContext
 {
     private static readonly IReadOnlySet<TenantRole> NoRoles = new HashSet<TenantRole>();
     private static readonly IReadOnlySet<Feature> NoFeatures = new HashSet<Feature>();
+    private static readonly IReadOnlySet<long> NoParties = new HashSet<long>();
 
     private int _bypassDepth;
 
-    public long? TenantId { get; private set; }
-    public string? Slug { get; private set; }
-    public string? Name { get; private set; }
-    public long UserId { get; private set; }
-    public bool IsSuperAdmin { get; private set; }
-    public bool IsStaff { get; private set; }
-    public IReadOnlySet<TenantRole> Roles { get; private set; } = NoRoles;
-    public IReadOnlySet<Feature> Features { get; private set; } = NoFeatures;
+    public long? TenantId => Access?.TenantId;
+    public string? Slug => Access?.Slug;
+    public string? Name => Access?.Name;
+    public long UserId => Access?.UserId ?? 0;
+    public bool IsSuperAdmin => Access?.IsSuperAdmin ?? false;
+    public bool IsStaff => Access?.IsStaff ?? false;
+    public bool IsPortalUser => Access is { IsStaff: false, IsSuperAdmin: false, PartyIds.Count: > 0 };
+    public IReadOnlySet<TenantRole> Roles => Access?.Roles ?? NoRoles;
+    public IReadOnlySet<Feature> Features => Access?.Features ?? NoFeatures;
+    public IReadOnlySet<long> PartyIds => Access?.PartyIds ?? NoParties;
     public bool IsBypassed => _bypassDepth > 0;
+
+    /// <summary>The resolved access (null = no tenant).</summary>
+    internal TenantAccess? Access { get; private set; }
 
     public bool HasRole(TenantRole role) => Roles.Contains(role);
     public bool HasFeature(Feature feature) => Features.Contains(feature);
@@ -29,18 +35,8 @@ public sealed class TenantContext : ITenantContext
         return new BypassScope(this);
     }
 
-    /// <summary>Sets the resolved access (see <see cref="TenantContextResolver"/>).</summary>
-    internal void Set(TenantAccess access)
-    {
-        TenantId = access.TenantId;
-        Slug = access.Slug;
-        Name = access.Name;
-        UserId = access.UserId;
-        IsSuperAdmin = access.IsSuperAdmin;
-        IsStaff = access.IsStaff;
-        Features = access.Features;
-        Roles = access.Roles;
-    }
+    /// <summary>Sets (or clears) the resolved access (see <see cref="TenantContextResolver"/>).</summary>
+    internal void Set(TenantAccess? access) => Access = access;
 
     private sealed class BypassScope(TenantContext context) : IDisposable
     {
@@ -56,7 +52,11 @@ public sealed class TenantContext : ITenantContext
     }
 }
 
-/// <summary>Access of a user to a tenant, as loaded by <see cref="TenantContextResolver"/>.</summary>
+/// <summary>
+/// Access of a user to a tenant, as loaded by <see cref="TenantContextResolver"/>. A system
+/// access (background work before the acting user is known) has <see cref="UserId"/> 0, no role
+/// and no party.
+/// </summary>
 public sealed record TenantAccess(
     long TenantId,
     string Slug,
@@ -65,4 +65,5 @@ public sealed record TenantAccess(
     bool IsSuperAdmin,
     bool IsStaff,
     IReadOnlySet<Feature> Features,
-    IReadOnlySet<TenantRole> Roles);
+    IReadOnlySet<TenantRole> Roles,
+    IReadOnlySet<long> PartyIds);

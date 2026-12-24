@@ -127,6 +127,15 @@ public class TenantMemberManager(ToriiDbContext db, ITenantContext tenant, UserM
         member.IsActive = false;
         member.DeletedAt = DateTime.UtcNow;
         member.DeletedById = actorId;
+
+        // R22: team members are staff members, so leaving the staff leaves the teams too.
+        var teams = await _dbContext.Parties
+            .Include(p => p.Members.Where(u => u.Id == member.UserId))
+            .Where(p => p.TenantId == TenantId && p.Kind == PartyKind.TEAM && p.Members.Any(u => u.Id == member.UserId))
+            .ToListAsync(ct);
+        foreach (var team in teams)
+            team.Members.Clear();
+
         await _dbContext.SaveChangesAsync(ct);
     }
 
@@ -165,6 +174,11 @@ public class TenantMemberManager(ToriiDbContext db, ITenantContext tenant, UserM
             m.User.Email,
             m.IsActive,
             m.Roles.Select(r => r.Role).OrderBy(r => r).ToList(),
+            m.User.Parties
+                .Where(p => p.TenantId == m.TenantId && p.Kind == PartyKind.TEAM && !p.IsDeleted)
+                .OrderBy(p => p.Name)
+                .Select(p => new PartyRefDto(p.Id, p.Name, p.Kind, p.TenantId, p.Tenant.Name))
+                .ToList(),
             m.CreatedAt));
 
     private async Task<TenantMember> FindTrackedAsync(long id, CancellationToken ct)

@@ -38,6 +38,11 @@ public class PlatformTenantController(TenantManager tenants) : ToriController
     public async Task<ActionResult<TenantDto>> UpdateFeatures(long id, UpdateTenantFeaturesRequest request, CancellationToken ct)
         => Ok(await tenants.UpdateFeaturesAsync(id, request, CurrentUserId, ct));
 
+    /// <summary>Live teams and customers of the tenant (to pick the parties of a cross-tenant edge).</summary>
+    [HttpGet("{id:long}/parties")]
+    public async Task<ActionResult<IReadOnlyList<PartyRefDto>>> Parties(long id, CancellationToken ct)
+        => Ok(await tenants.ListPartiesAsync(id, ct));
+
     [HttpDelete("{id:long}")]
     public async Task<IActionResult> Delete(long id, CancellationToken ct)
     {

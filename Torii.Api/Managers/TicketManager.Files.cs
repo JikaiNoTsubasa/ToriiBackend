@@ -20,7 +20,7 @@ public partial class TicketManager
     /// written to disk first; if saving the metadata fails, the written files are removed.
     /// </summary>
     public async Task<IReadOnlyList<FileRefDto>> UploadFilesAsync(
-        string number, long channelId, IReadOnlyList<IFormFile> files, long userId, CancellationToken ct = default)
+        string number, long channelId, IReadOnlyList<IFormFile> files, CancellationToken ct = default)
     {
         if (files.Count == 0)
             throw new ValidationException("Select at least one file to upload.");
@@ -35,7 +35,9 @@ public partial class TicketManager
         if (files.Any(f => f.Length == 0))
             throw new ValidationException("Empty files cannot be uploaded.");
 
-        var channel = await FindVisibleChannelAsync(number, channelId, userId, ct);
+        var ticketId = await FindVisibleIdAsync(number, ct);
+        var channel = await FindVisibleChannelAsync(ticketId, number, channelId, ct);
+        var userId = UserId;
 
         var written = new List<string>();
         try
@@ -44,7 +46,7 @@ public partial class TicketManager
             foreach (var file in files)
             {
                 await using var content = file.OpenReadStream();
-                var key = await storage.SaveAsync(content, ct);
+                var key = await storage.SaveAsync(TenantId, content, ct);
                 written.Add(key);
 
                 var link = new ChannelFile
@@ -52,6 +54,7 @@ public partial class TicketManager
                     TicketChannel = channel,
                     StoredFile = new StoredFile
                     {
+                        TenantId = TenantId,
                         StorageKey = key,
                         FileName = SanitizeFileName(file.FileName),
                         ContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType,
@@ -96,31 +99,33 @@ public partial class TicketManager
 
     /// <summary>Opens a file attached to a channel the user sees (404 otherwise).</summary>
     public async Task<FileContent> OpenFileAsync(
-        string number, long channelId, long fileId, long userId, CancellationToken ct = default)
+        string number, long channelId, long fileId, CancellationToken ct = default)
     {
-        var file = await FindVisibleFileAsync(number, channelId, fileId, userId, ct);
+        var file = await FindVisibleFileAsync(number, channelId, fileId, ct);
         return new FileContent(storage.OpenRead(file.StorageKey), file.FileName, file.ContentType);
     }
 
     /// <summary>
     /// Forwards a file of a channel the user sees to another channel of the ticket, by linking
     /// the same stored file (no copy): an existing channel of the user, or the channel between
-    /// one of their customers and a target customer (reused, or created with an active edge).
+    /// one of their parties and a target party (reused, or created with an active edge).
     /// 409 when the file is already in the target channel.
     /// </summary>
     public async Task<ForwardFileResultDto> ForwardFileAsync(
-        string number, long channelId, long fileId, ForwardFileRequest request, long userId, CancellationToken ct = default)
+        string number, long channelId, long fileId, ForwardFileRequest request, CancellationToken ct = default)
     {
         var hasChannel = request.TargetChannelId is not null;
-        var hasPair = request.SourceCustomerId is not null && request.TargetCustomerId is not null;
+        var hasPair = request.SourcePartyId is not null && request.TargetPartyId is not null;
         if (hasChannel == hasPair)
-            throw new ValidationException("Choose either an existing channel or a source and a target customer.");
+            throw new ValidationException("Choose either an existing channel or a source and a target party.");
 
-        await FindVisibleFileAsync(number, channelId, fileId, userId, ct);
+        var ticketId = await FindVisibleIdAsync(number, ct);
+        await FindVisibleFileAsync(number, channelId, fileId, ct);
+        var userId = UserId;
 
         var (target, created) = hasChannel
-            ? (await FindVisibleChannelAsync(number, request.TargetChannelId!.Value, userId, ct), false)
-            : await FindOrCreateChannelAsync(number, request.SourceCustomerId!.Value, request.TargetCustomerId!.Value, userId, ct);
+            ? (await FindVisibleChannelAsync(ticketId, number, request.TargetChannelId!.Value, ct), false)
+            : await FindOrCreateChannelAsync(ticketId, request.SourcePartyId!.Value, request.TargetPartyId!.Value, ct);
 
         if (!created && target.Id == channelId)
             throw new ValidationException("The file is already in this channel: pick another one.");
@@ -160,9 +165,9 @@ public partial class TicketManager
 
     /// <summary>The stored file, when it is attached to a channel of the ticket that the user sees.</summary>
     private async Task<StoredFile> FindVisibleFileAsync(
-        string number, long channelId, long fileId, long userId, CancellationToken ct)
+        string number, long channelId, long fileId, CancellationToken ct)
     {
-        await FindVisibleChannelAsync(number, channelId, userId, ct);
+        await FindVisibleChannelAsync(await FindVisibleIdAsync(number, ct), number, channelId, ct);
         return await _dbContext.ChannelFiles
                    .AsNoTracking()
                    .Where(cf => cf.TicketChannelId == channelId && cf.StoredFileId == fileId && !cf.IsDeleted)

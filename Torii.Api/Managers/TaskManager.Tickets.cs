@@ -8,19 +8,18 @@ namespace Torii.Api.Managers;
 /// Tasks created from tickets. A root task can be linked to one ticket, and a ticket to at most
 /// one live task. The task is created in a project the user sees, whose customer takes part in
 /// the ticket (an exchange channel, not an internal thread). Each side only shows the link when
-/// the user sees the other side.
+/// the user sees the other side. Tickets are identified by the tenant context's number.
 /// </summary>
 public partial class TaskManager
 {
     /// <summary>Task side of a ticket the user sees (404 otherwise): the linked task, or where one can be created.</summary>
     public async Task<TicketTaskLinkDto> GetTicketLinkAsync(string ticketNumber, long userId, CancellationToken ct = default)
     {
-        if (!await tickets.QueryVisibleTo(userId).AnyAsync(t => t.Number == ticketNumber, ct))
-            throw NotFoundException.For("Ticket", ticketNumber);
+        var ticketId = await tickets.FindVisibleIdAsync(ticketNumber, ct);
 
         var linked = await _dbContext.ProjectTasks
             .AsNoTracking()
-            .Where(t => t.TicketNumber == ticketNumber && !t.IsDeleted)
+            .Where(t => t.TicketId == ticketId && !t.IsDeleted)
             .Select(t => new
             {
                 t.ProjectId,
@@ -34,7 +33,7 @@ public partial class TaskManager
             return new TicketTaskLinkDto(visible ? linked.Dto : null, HasTask: true, Projects: []);
         }
 
-        var participants = TicketParticipants(ticketNumber);
+        var participants = TicketParticipants(ticketId);
         var eligible = await projects.QueryVisibleTo(userId)
             .AsNoTracking()
             .Where(p => participants.Contains(p.CustomerId))
@@ -45,30 +44,37 @@ public partial class TaskManager
     }
 
     /// <summary>
-    /// Checks that a new task of the project's customer can be linked to the ticket: the user
-    /// sees the ticket (404), the customer takes part in it (403), no live task is linked yet (409).
+    /// Checks that a new task of the project's customer can be linked to the ticket and returns its
+    /// id: the user sees the ticket (404), the customer takes part in it (403), no live task is
+    /// linked yet (409).
     /// </summary>
-    private async Task EnsureTicketLinkableAsync(string ticketNumber, long customerId, long userId, CancellationToken ct)
+    private async Task<long> EnsureTicketLinkableAsync(string ticketNumber, long customerId, CancellationToken ct)
     {
-        if (!await tickets.QueryVisibleTo(userId).AnyAsync(t => t.Number == ticketNumber, ct))
-            throw NotFoundException.For("Ticket", ticketNumber);
-        if (!await TicketParticipants(ticketNumber).AnyAsync(id => id == customerId, ct))
+        var ticketId = await tickets.FindVisibleIdAsync(ticketNumber, ct);
+        if (!await TicketParticipants(ticketId).AnyAsync(id => id == customerId, ct))
             throw new ForbiddenException("This project's customer does not take part in the ticket.");
-        if (await _dbContext.ProjectTasks.AnyAsync(t => t.TicketNumber == ticketNumber && !t.IsDeleted, ct))
+        if (await _dbContext.ProjectTasks.AnyAsync(t => t.TicketId == ticketId && !t.IsDeleted, ct))
             throw new ConflictException($"A task already exists for ticket {ticketNumber}.");
+        return ticketId;
     }
 
-    /// <summary>The ticket of a task, when the user sees it (null otherwise).</summary>
-    private Task<TaskTicketDto?> VisibleTicketAsync(string ticketNumber, long userId, CancellationToken ct)
-        => tickets.QueryVisibleTo(userId)
-            .Where(t => t.Number == ticketNumber)
-            .Select(t => new TaskTicketDto(t.Number, t.Title))
+    /// <summary>The ticket of a task (its number in the tenant context), when the user sees it (null otherwise).</summary>
+    private async Task<TaskTicketDto?> VisibleTicketAsync(long ticketId, CancellationToken ct)
+    {
+        if (tenant.TenantId is not { } tenantId)
+            return null;
+        return await tickets.QueryVisible()
+            .Where(t => t.Id == ticketId)
+            .Select(t => new TaskTicketDto(
+                t.TenantTickets.Where(tt => tt.TenantId == tenantId).Select(tt => tt.Number).FirstOrDefault() ?? "",
+                t.Title))
             .FirstOrDefaultAsync(ct);
+    }
 
-    /// <summary>Live customers taking part in an exchange channel of the ticket.</summary>
-    private IQueryable<long> TicketParticipants(string ticketNumber)
+    /// <summary>Live parties taking part in an exchange channel of the ticket.</summary>
+    private IQueryable<long> TicketParticipants(long ticketId)
         => _dbContext.ChannelParticipants
-            .Where(p => p.TicketChannel.TicketNumber == ticketNumber && !p.TicketChannel.IsDeleted
-                        && !p.TicketChannel.IsInternal && !p.Customer.IsDeleted)
-            .Select(p => p.CustomerId);
+            .Where(p => p.TicketChannel.TicketId == ticketId && !p.TicketChannel.IsDeleted
+                        && !p.TicketChannel.IsInternal && !p.Party.IsDeleted)
+            .Select(p => p.PartyId);
 }
