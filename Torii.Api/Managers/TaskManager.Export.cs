@@ -30,7 +30,7 @@ public partial class TaskManager
             throw new ValidationException(
                 new Dictionary<string, string[]> { ["from"] = ["The start date must not be after the end date."] });
 
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var projectName = await _dbContext.Projects
             .Where(p => p.Id == project.Id)
             .Select(p => p.Name)
@@ -60,7 +60,9 @@ public partial class TaskManager
             {
                 t.Id,
                 t.Code,
-                TicketNumber = t.Ticket == null ? null : t.Ticket.Reference,
+                TicketNumber = t.Ticket == null
+                    ? null
+                    : t.Ticket.TenantTickets.Where(tt => tt.TenantId == t.TenantId).Select(tt => tt.Number).FirstOrDefault(),
                 t.Title,
                 t.FolderId,
                 t.Position,

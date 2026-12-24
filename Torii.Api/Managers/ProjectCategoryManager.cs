@@ -7,7 +7,8 @@ using Torii.Api.Models;
 namespace Torii.Api.Managers;
 
 /// <summary>
-/// Administration of the global project categories. Deletion is a soft delete, refused while
+/// Project categories of the tenant context (tenant-filtered by EF: names are unique per tenant,
+/// R35), managed by its tenant admins and project managers. Deletion is a soft delete, refused while
 /// a live project still uses the category.
 /// </summary>
 public class ProjectCategoryManager(ToriiDbContext db) : ToriManager(db)
@@ -19,7 +20,7 @@ public class ProjectCategoryManager(ToriiDbContext db) : ToriManager(db)
             .AsNoTracking()
             .OrderBy(c => c.Name)
             .Select(c => new ProjectCategoryDto(
-                c.Id, c.Name, c.Projects.Count(p => !p.IsDeleted && !p.Customer.IsDeleted), c.CreatedAt, c.UpdatedAt))
+                c.Id, c.Name, c.Projects.Count(p => !p.IsDeleted), c.CreatedAt, c.UpdatedAt))
             .ToListAsync(ct);
 
     /// <summary>Live categories, for the project form.</summary>
@@ -69,9 +70,8 @@ public class ProjectCategoryManager(ToriiDbContext db) : ToriManager(db)
     {
         var category = await FindTrackedAsync(id, ct);
 
-        // Projects of a deleted customer are hidden everywhere: they do not block the deletion.
         var inUse = await _dbContext.Projects.AnyAsync(p =>
-            p.CategoryId == id && !p.IsDeleted && !p.Customer.IsDeleted, ct);
+            p.CategoryId == id && !p.IsDeleted, ct);
         if (inUse)
             throw new ConflictException("This category is still used by projects: move them to another category first.");
 
@@ -98,7 +98,7 @@ public class ProjectCategoryManager(ToriiDbContext db) : ToriManager(db)
             .AsNoTracking()
             .Where(c => c.Id == id)
             .Select(c => new ProjectCategoryDto(
-                c.Id, c.Name, c.Projects.Count(p => !p.IsDeleted && !p.Customer.IsDeleted), c.CreatedAt, c.UpdatedAt))
+                c.Id, c.Name, c.Projects.Count(p => !p.IsDeleted), c.CreatedAt, c.UpdatedAt))
             .FirstAsync(ct);
 
     private static string NormalizeName(string name)

@@ -19,5 +19,5 @@ public class TicketTaskController(TaskManager tasks) : ToriController
     /// <summary>The linked task (when visible), or the projects where one can be created.</summary>
     [HttpGet]
     public async Task<ActionResult<TicketTaskLinkDto>> Get(string number, CancellationToken ct)
-        => Ok(await tasks.GetTicketLinkAsync(number, CurrentUserId, ct));
+        => Ok(await tasks.GetTicketLinkAsync(number, ct));
 }

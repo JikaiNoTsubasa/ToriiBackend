@@ -6,7 +6,7 @@ namespace Torii.Api.Models;
 /// among their siblings by <see cref="Position"/>. Deleting a folder deletes its subfolders;
 /// their tasks go back to "no folder".
 /// </summary>
-public class TaskFolder : Entity
+public class TaskFolder : TenantEntity
 {
     public long ProjectId { get; set; }
     public Project Project { get; set; } = null!;

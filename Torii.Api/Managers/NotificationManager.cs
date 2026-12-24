@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Torii.Api.Data;
 using Torii.Api.Dtos;
 using Torii.Api.Models;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Managers;
 
@@ -18,7 +19,7 @@ namespace Torii.Api.Managers;
 /// recipient through a party of that tenant, so a removed member stops seeing message previews;
 /// an account request only while it is still pending.
 /// </summary>
-public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
+public partial class NotificationManager(ToriiDbContext db, ITenantContext tenant) : ToriManager(db)
 {
     public const int DefaultTake = 20;
     public const int MaxTake = 50;
@@ -39,9 +40,9 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
              (n.Type == NotificationType.ACCOUNT_REQUESTED &&
               n.Actor.Status == AccountStatus.PENDING && !n.Actor.IsDeleted) ||
              ((n.Type == NotificationType.TASK_ASSIGNED || n.Type == NotificationType.TASK_COMMENTED) &&
-              !n.ProjectTask!.IsDeleted && !n.ProjectTask.Project.IsDeleted &&
-              !n.ProjectTask.Project.Customer.IsDeleted && n.ProjectTask.Project.Customer.ProjectsEnabled &&
-              n.ProjectTask.Project.Customer.Members.Any(u => u.Id == userId))));
+              n.TenantId != null && !n.ProjectTask!.IsDeleted && !n.ProjectTask.Project.IsDeleted &&
+              // Tasks and memberships are tenant-filtered on the context (= the notification's tenant).
+              _dbContext.TenantMembers.Any(m => m.UserId == userId && m.IsActive && !m.IsDeleted))));
 
     /// <summary>Tells <paramref name="userIds"/> that <paramref name="actorId"/> made them responsibles of a task.</summary>
     public async Task NotifyTaskAssignedAsync(
@@ -51,6 +52,7 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
         var created = userIds.Select(userId => new Notification
         {
             UserId = userId,
+            TenantId = tenant.TenantId,
             Type = NotificationType.TASK_ASSIGNED,
             ProjectTaskId = taskId,
             ActorId = actorId,
@@ -99,6 +101,7 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
                 _dbContext.Notifications.Add(new Notification
                 {
                     UserId = userId,
+                    TenantId = tenant.TenantId,
                     Type = NotificationType.TASK_COMMENTED,
                     ProjectTaskId = taskId,
                     LastTaskCommentId = commentId,

@@ -2,12 +2,16 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Torii.Api.Dtos;
 using Torii.Api.Managers;
+using Torii.Api.Models;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Controllers;
 
 /// <summary>Task categories of a project, managed by every user who sees the project.</summary>
 [Authorize]
-[Route("api/projects/{projectCode}/task-categories")]
+[RequireStaff]
+[RequireFeature(Feature.PROJECTS)]
+[Route("api/t/{tenant}/projects/{projectCode}/task-categories")]
 public class TaskCategoryController(TaskCategoryManager categories) : ToriController
 {
     /// <summary>Live categories with their number of live tasks, by name.</summary>

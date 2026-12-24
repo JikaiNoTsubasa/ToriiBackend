@@ -4,7 +4,7 @@ namespace Torii.Api.Models;
 /// Comment of a task's discussion (HTML from the rich text editor). Its author can edit it
 /// (<see cref="EditedAt"/>) or delete it (soft delete, shown as a placeholder).
 /// </summary>
-public class TaskComment : Entity
+public class TaskComment : TenantEntity
 {
     public long ProjectTaskId { get; set; }
     public ProjectTask ProjectTask { get; set; } = null!;

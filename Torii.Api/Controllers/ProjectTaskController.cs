@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Torii.Api.Dtos;
 using Torii.Api.Managers;
+using Torii.Api.Models;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Controllers;
 
@@ -10,7 +12,9 @@ namespace Torii.Api.Controllers;
 /// manages its tasks; a project or task out of reach answers 404.
 /// </summary>
 [Authorize]
-[Route("api/projects/{projectCode}")]
+[RequireStaff]
+[RequireFeature(Feature.PROJECTS)]
+[Route("api/t/{tenant}/projects/{projectCode}")]
 public class ProjectTaskController(TaskManager tasks) : ToriController
 {
     /// <summary>Maximum size of one upload request (all files together).</summary>

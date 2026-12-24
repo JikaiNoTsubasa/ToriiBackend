@@ -2,12 +2,16 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Torii.Api.Dtos;
 using Torii.Api.Managers;
+using Torii.Api.Models;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Controllers;
 
 /// <summary>Folders organizing the root tasks of a project (list view).</summary>
 [Authorize]
-[Route("api/projects/{projectCode}/task-folders")]
+[RequireStaff]
+[RequireFeature(Feature.PROJECTS)]
+[Route("api/t/{tenant}/projects/{projectCode}/task-folders")]
 public class TaskFolderController(TaskFolderManager folders) : ToriController
 {
     /// <summary>Every live folder, flat (the client builds the tree).</summary>

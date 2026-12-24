@@ -20,7 +20,7 @@ public class TaskFolderManager(ToriiDbContext db, ProjectManager projects) : Tor
     /// <summary>Every live folder of the project, flat, ordered by parent then position.</summary>
     public async Task<IReadOnlyList<TaskFolderDto>> ListAsync(string projectCode, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         return await LiveOf(project.Id)
             .AsNoTracking()
             .OrderBy(f => f.ParentId).ThenBy(f => f.Position).ThenBy(f => f.Id)
@@ -33,7 +33,7 @@ public class TaskFolderManager(ToriiDbContext db, ProjectManager projects) : Tor
     public async Task<TaskFolderDto> CreateAsync(
         string projectCode, CreateTaskFolderRequest request, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var name = NormalizeName(request.Name);
         if (request.ParentId is { } parentId)
             await EnsureExistsAsync(project.Id, parentId, ct);
@@ -56,7 +56,7 @@ public class TaskFolderManager(ToriiDbContext db, ProjectManager projects) : Tor
     public async Task<TaskFolderDto> RenameAsync(
         string projectCode, long id, RenameTaskFolderRequest request, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var folder = await FindTrackedAsync(project.Id, id, ct);
 
         folder.Name = NormalizeName(request.Name);
@@ -76,7 +76,7 @@ public class TaskFolderManager(ToriiDbContext db, ProjectManager projects) : Tor
     public async Task MoveAsync(
         string projectCode, long id, MoveTaskFolderRequest request, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var folder = await FindTrackedAsync(project.Id, id, ct);
 
         if (request.ParentId is { } parentId)
@@ -107,7 +107,7 @@ public class TaskFolderManager(ToriiDbContext db, ProjectManager projects) : Tor
     /// </summary>
     public async Task DeleteAsync(string projectCode, long id, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var folder = await FindTrackedAsync(project.Id, id, ct);
         var structure = await StructureAsync(project.Id, ct);
         var ids = DescendantIds(structure, id);

@@ -22,10 +22,6 @@ namespace Torii.Api.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.HasSequence("ProjectCodes");
-
-            modelBuilder.HasSequence("TaskCodes");
-
             modelBuilder.Entity("PartyMembers", b =>
                 {
                     b.Property<long>("PartyId")
@@ -458,8 +454,7 @@ namespace Torii.Api.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasDefaultValueSql("next_project_code()");
+                        .HasColumnType("character varying(16)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -467,7 +462,7 @@ namespace Torii.Api.Migrations
                     b.Property<long>("CreatedById")
                         .HasColumnType("bigint");
 
-                    b.Property<long>("CustomerId")
+                    b.Property<long?>("CustomerId")
                         .HasColumnType("bigint");
 
                     b.Property<DateTime?>("DeletedAt")
@@ -487,6 +482,9 @@ namespace Torii.Api.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -497,12 +495,12 @@ namespace Torii.Api.Migrations
 
                     b.HasIndex("CategoryId");
 
-                    b.HasIndex("Code")
-                        .IsUnique();
-
                     b.HasIndex("CreatedById");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique();
 
                     b.ToTable("Projects");
                 });
@@ -538,6 +536,9 @@ namespace Torii.Api.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -546,7 +547,7 @@ namespace Torii.Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name")
+                    b.HasIndex("TenantId", "Name")
                         .IsUnique()
                         .HasFilter("\"IsDeleted\" = false");
 
@@ -568,8 +569,7 @@ namespace Torii.Api.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasDefaultValueSql("next_task_code()");
+                        .HasColumnType("character varying(16)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -611,6 +611,9 @@ namespace Torii.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
                     b.Property<long?>("TicketId")
                         .HasColumnType("bigint");
 
@@ -629,16 +632,18 @@ namespace Torii.Api.Migrations
 
                     b.HasIndex("CategoryId");
 
-                    b.HasIndex("Code")
-                        .IsUnique();
-
                     b.HasIndex("CreatedById");
 
                     b.HasIndex("FolderId");
 
                     b.HasIndex("ParentId");
 
-                    b.HasIndex("TicketId")
+                    b.HasIndex("TicketId");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "TicketId")
                         .IsUnique()
                         .HasFilter("\"TicketId\" IS NOT NULL AND \"IsDeleted\" = false");
 
@@ -802,6 +807,9 @@ namespace Torii.Api.Migrations
                     b.Property<long?>("TaskFileId")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
                     b.Property<long?>("ToCategoryId")
                         .HasColumnType("bigint");
 
@@ -830,6 +838,8 @@ namespace Torii.Api.Migrations
                     b.HasIndex("FromParentId");
 
                     b.HasIndex("TaskFileId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("ToCategoryId");
 
@@ -876,6 +886,9 @@ namespace Torii.Api.Migrations
                     b.Property<long>("ProjectId")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -883,6 +896,8 @@ namespace Torii.Api.Migrations
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("ProjectId", "Name")
                         .IsUnique()
@@ -930,6 +945,9 @@ namespace Torii.Api.Migrations
                     b.Property<long>("ProjectTaskId")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -939,6 +957,8 @@ namespace Torii.Api.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AuthorId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("ProjectTaskId", "CreatedAt");
 
@@ -977,6 +997,9 @@ namespace Torii.Api.Migrations
                     b.Property<long>("StoredFileId")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -988,6 +1011,8 @@ namespace Torii.Api.Migrations
                     b.HasIndex("ProjectTaskId");
 
                     b.HasIndex("StoredFileId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("TaskFiles");
                 });
@@ -1032,6 +1057,9 @@ namespace Torii.Api.Migrations
                     b.Property<long>("ProjectId")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1041,6 +1069,8 @@ namespace Torii.Api.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ParentId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("ProjectId", "ParentId", "Position");
 
@@ -1513,6 +1543,9 @@ namespace Torii.Api.Migrations
                     b.Property<long>("ProjectTaskId")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1528,6 +1561,8 @@ namespace Torii.Api.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ProjectTaskId");
+
+                    b.HasIndex("TenantId");
 
                     b.HasIndex("UserId", "WorkDate");
 
@@ -1621,9 +1656,6 @@ namespace Torii.Api.Migrations
             modelBuilder.Entity("Torii.Api.Models.Customer", b =>
                 {
                     b.HasBaseType("Torii.Api.Models.Party");
-
-                    b.Property<bool>("ProjectsEnabled")
-                        .HasColumnType("boolean");
 
                     b.HasDiscriminator().HasValue("CUSTOMER");
                 });
@@ -1841,6 +1873,11 @@ namespace Torii.Api.Migrations
                     b.HasOne("Torii.Api.Models.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Torii.Api.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
@@ -1849,6 +1886,19 @@ namespace Torii.Api.Migrations
                     b.Navigation("CreatedBy");
 
                     b.Navigation("Customer");
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("Torii.Api.Models.ProjectCategory", b =>
+                {
+                    b.HasOne("Torii.Api.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.ProjectTask", b =>
@@ -1881,6 +1931,12 @@ namespace Torii.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Torii.Api.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Torii.Api.Models.Ticket", "Ticket")
                         .WithMany()
                         .HasForeignKey("TicketId")
@@ -1895,6 +1951,8 @@ namespace Torii.Api.Migrations
                     b.Navigation("Parent");
 
                     b.Navigation("Project");
+
+                    b.Navigation("Tenant");
 
                     b.Navigation("Ticket");
                 });
@@ -1966,6 +2024,12 @@ namespace Torii.Api.Migrations
                         .HasForeignKey("TaskFileId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Torii.Api.Models.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Torii.Api.Models.TaskCategory", "ToCategory")
                         .WithMany()
                         .HasForeignKey("ToCategoryId")
@@ -2006,7 +2070,15 @@ namespace Torii.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Torii.Api.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("Project");
+
+                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.TaskComment", b =>
@@ -2023,9 +2095,17 @@ namespace Torii.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Torii.Api.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("Author");
 
                     b.Navigation("ProjectTask");
+
+                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.TaskFile", b =>
@@ -2042,9 +2122,17 @@ namespace Torii.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Torii.Api.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("ProjectTask");
 
                     b.Navigation("StoredFile");
+
+                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.TaskFolder", b =>
@@ -2060,9 +2148,17 @@ namespace Torii.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Torii.Api.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("Parent");
 
                     b.Navigation("Project");
+
+                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("Torii.Api.Models.TenantCounter", b =>
@@ -2234,6 +2330,12 @@ namespace Torii.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Torii.Api.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Torii.Api.Models.User", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -2241,6 +2343,8 @@ namespace Torii.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("ProjectTask");
+
+                    b.Navigation("Tenant");
 
                     b.Navigation("User");
                 });

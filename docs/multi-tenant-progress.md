@@ -20,7 +20,7 @@ Update this file at the end of every work session: it is the entry point to resu
 | 1. Platform layer (tenants, features, members + roles, super admin, tenant context, query filters, write guard, counters, `/api/me`, platform tenants API, Singpass removal) | **Done** | Not started |
 | 2. Parties (`Team` / `Customer`, tenant settings for teams and customers) | **Done** | Not started |
 | 3. Tickets (parties as participants, edges, `TenantTicket` + reference, visibility, `/t/{tenant}` routes, notifications, files per tenant, inbound mailboxes) | **Done** (see gaps) | Not started |
-| 4. Projects (tenant ownership, optional customer, `PROJECT_MANAGER`, categories, codes per tenant) | Not started — **projects are broken until then** (see gaps) | Not started |
+| 4. Projects (tenant ownership, optional customer, `PROJECT_MANAGER`, categories, codes per tenant) | **Done** | Not started |
 | 5. Frontend (tenant routes and switcher, settings and platform screens, modules) | — | Not started |
 
 ## Phase 1 — done (2026-12-24)
@@ -118,32 +118,47 @@ Update this file at the end of every work session: it is the entry point to resu
 - Removed: `CustomerManager`, `CustomerDtos`, `AdminCustomerController`,
   `AdminTicketEdgeController`, `AdminInboundMailboxController` (moved to the tenant settings).
 
-### Gaps left for phase 4 (do not forget)
+## Phase 4 — done (2026-12-24)
 
-- **Projects are not tenant-scoped yet**: `/api/projects/…` has no tenant context, so everything
-  touching tickets from a project (create a task from a ticket, task → ticket link) fails, and
-  project visibility still goes through `Customer.ProjectsEnabled` + customer members.
-- `TaskManager.Files` stores task files in the `platform` folder (`SaveAsync(null, …)`); the
-  Excel export shows the ticket **reference** instead of a tenant number.
-- Task notifications (`TASK_ASSIGNED` / `TASK_COMMENTED`) have no `TenantId` yet: they show in
-  every tenant's bell. Give them the project's tenant.
-- `AdminProjectCategoryController` (`/api/admin/project-categories`, `SUPER_ADMIN`) → tenant
-  categories (R35).
-- README not updated yet (Authentication, Tickets, Inbound emails, Administration, Singpass,
-  Structure): do it at the end of the backend work, with the `projects.md` amendments (R31–R35).
+- `ProjectCategory`, `Project`, `ProjectTask`, `TaskCategory`, `TaskFolder`, `TimeEntry`,
+  `TaskComment`, `TaskFile` are `TenantEntity`, `TaskActivity` is `ITenantOwned`: every project
+  query is tenant-filtered by EF and the write guard fills `TenantId` on insert, so the managers
+  barely changed (`ProjectTaskResponsible` stays a plain join, reached through its task).
+- `ProjectManager.QueryVisible()` (R31): live projects of the tenant, only for staff members /
+  super admins while `PROJECTS` is on (empty otherwise, defence in depth behind the attributes).
+  `GetScopeAsync(code)` no longer takes the user. `Project.CustomerId` is optional, must be a live
+  customer of the tenant (400), and can be changed on update. `Customer.ProjectsEnabled` and
+  `GET /projects/access` are gone (features come from `/api/me`).
+- Routes under `/api/t/{tenant}/projects…` (`ProjectController`, `ProjectTaskController`,
+  `TaskCategoryController`, `TaskFolderController`) with `[RequireStaff]` +
+  `[RequireFeature(PROJECTS)]`; create / update / delete of a project need `PROJECT_MANAGER` (R32).
+- Responsibles = active staff members of the tenant (`AssignableUsers()`, R33).
+- Tasks from tickets (R34): any project of the tenant; one live task per ticket **and tenant**
+  (unique `(TenantId, TicketId)`), so each tenant sharing a ticket can link its own task.
+- Categories per tenant (R35): `/api/t/{tenant}/projects/categories`
+  (`TenantProjectCategoryController`, `TENANT_ADMIN` or `PROJECT_MANAGER`), unique
+  `(TenantId, Name)`; `AdminProjectCategoryController` removed (no `/api/admin` left).
+- Codes per tenant (R39): `PRJ…` / `TA…` set by triggers, unique `(TenantId, Code)`.
+- Task files in the tenant's folder, task notifications carry the tenant (only shown to staff
+  members of that tenant), Excel export shows the tenant's ticket number.
+
+### Left to do on the backend
+
+- README (Authentication, Tickets, Inbound emails, Administration, Singpass, Structure) and the
+  `projects.md` amendments (R31–R35).
 
 ## Database
 
 The application is not in production (spec: "no data migration"). One incremental migration is
 prepared per phase (to apply with `dotnet ef database update`, in order); they can be squashed
-into a new `InitialCreate` at the end. **Until phase 4 the global functions
-`next_project_code()` / `next_task_code()` are still used**: a squashed migration must keep them
-until then.
+into a new `InitialCreate` at the end (the global code sequences and functions are all gone
+after `TenantProjects`; a squash only needs `next_tenant_value()` and the three triggers).
 
 | Phase | Migration | Status |
 |---|---|---|
 | 1 | `20261224133425_AddTenancy` | Prepared, **not applied** |
 | 2–3 | `20261224135126_AddPartiesAndSharedTickets` | Prepared, **not applied** — **clears the business data** |
+| 4 | `20261224140128_TenantProjects` | Prepared, **not applied** — clears projects and project categories |
 
 ### Phase 1 (`AddTenancy`)
 
@@ -168,6 +183,20 @@ created; `InboundMailboxes.TenantId → MicrosoftTenantId` is a real rename.
   `greatest(6, length(n))`). `Down` drops the trigger, clears the data again and recreates
   `next_ticket_number()` before the old `Number` column comes back.
 
+### Phase 4 (`TenantProjects`)
+
+- Starts with `TRUNCATE "ProjectCategories", "Projects" RESTART IDENTITY CASCADE` (the global
+  categories have no tenant to go to).
+- `TenantId` (+ FK, index) on `ProjectCategories`, `Projects`, `ProjectTasks`, `TaskCategories`,
+  `TaskFolders`, `TimeEntries`, `TaskComments`, `TaskFiles`, `TaskActivities`;
+  `Projects.CustomerId` nullable; `Parties.ProjectsEnabled` dropped; unique indexes
+  `(TenantId, Code)` on projects / tasks, `(TenantId, Name)` on categories,
+  `(TenantId, TicketId)` on tasks; `ProjectCodes` / `TaskCodes` sequences dropped.
+- Hand-written SQL: `DROP FUNCTION next_project_code()` / `next_task_code()`;
+  `set_tenant_project_code()` + `TR_Projects_Code`, `set_tenant_task_code()` +
+  `TR_ProjectTasks_Code` (`BEFORE INSERT`, year 0 counters). `Down` drops the triggers, clears
+  the data and recreates the old functions before the column defaults come back.
+
 ## Frontend impact (API changes so far)
 
 To apply on `ToriiFrontend` (branch `feature/archi-multi-client`):
@@ -187,27 +216,22 @@ To apply on `ToriiFrontend` (branch `feature/archi-multi-client`):
 | Internal thread | `/internal/{customerId}/messages` | `/internal/{partyId}/messages` |
 | Dashboard | `/api/dashboard` | `/api/t/{tenant}/dashboard` |
 | Notifications | `/api/notifications…` | `/api/t/{tenant}/notifications…` (tenant + platform) or `/api/notifications…` (platform only); DTO gains `ticketReference` |
-| Ticket → task | `/api/tickets/{number}/task` | `/api/t/{tenant}/tickets/{number}/task` |
+| Ticket → task | `/api/tickets/{number}/task` | `/api/t/{tenant}/tickets/{number}/task`; eligible projects = every project of the tenant, `customerName` nullable |
+| Projects | `/api/projects…` (+ `/access`), customer required | `/api/t/{tenant}/projects…` (staff only, `PROJECTS` feature; create / update / delete need `PROJECT_MANAGER`); `customer` nullable in `ProjectDto`, `customerId` optional on create **and** update; `/access` removed (use the tenant's features in `/api/me`) |
+| Project categories | `/api/admin/project-categories` (ADMIN) | `/api/t/{tenant}/projects/categories` (`TENANT_ADMIN` or `PROJECT_MANAGER`) |
+| Project / task codes | global `PRJ000001` / `TA000001` | same format, numbered per tenant (frontend URLs need the tenant slug) |
+| Task members | members of the project's customer | active staff members of the tenant |
 | Singpass | `/api/auth/singpass/*`, `/api/admin/singpass`, Singpass buttons | removed |
 | New | — | `GET /api/me` (tenants with features, roles, parties, unread), `/api/platform/tenants…` (+ `/{id}/parties`), `/api/t/{tenant}/settings[/members…]` |
 
 ## Next step
 
-Phase 4 — projects (spec R31–R35, `projects.md` amendments):
-
-1. `Project`, `ProjectTask`, `TaskCategory`, `TaskFolder`, `TimeEntry`, `TaskComment`, `TaskFile`,
-   `TaskActivity`, `ProjectCategory` become tenant-owned (`TenantEntity` / `ITenantOwned`,
-   denormalized `TenantId`); `Project.CustomerId` nullable (customer of the same tenant, 400
-   otherwise); drop `Customer.ProjectsEnabled`.
-2. Routes under `/api/t/{tenant}/projects…` with `[RequireFeature(PROJECTS)]` + `[RequireStaff]`;
-   visibility = staff members of the tenant (R31); create / update / delete require
-   `PROJECT_MANAGER` (R32); responsibles = active staff members (R33); task from a ticket visible
-   in the tenant (R34).
-3. Categories per tenant (`/api/t/{tenant}/projects/categories`, `TENANT_ADMIN` or
-   `PROJECT_MANAGER`, unique per tenant, R35); remove `AdminProjectCategoryController`.
-4. Per-tenant codes: triggers on `Projects` / `ProjectTasks` (`PRJ` / `TA` + `next_tenant_value`,
-   year 0), unique `(TenantId, Code)`, drop `next_project_code()` / `next_task_code()` and their
-   sequences.
-5. Task files in the tenant folder, task notifications with the project's tenant, export with
-   the tenant ticket number.
-6. Migration `TenantProjects` (projects were already cleared by the phase 2–3 migration).
+1. Backend docs: update the README (multi-tenancy overview, routes, roles, removal of Singpass
+   and of `/api/admin`) and amend `projects.md` with R31–R35.
+2. Phase 5 — frontend (`ToriiFrontend`, branch `feature/archi-multi-client`), following the
+   "Frontend" section of the spec and the [Frontend impact](#frontend-impact-api-changes-so-far)
+   table above: `/api/me` at startup, routes under `/t/:tenant/…` with a tenant switcher, menus
+   from the tenant's features and roles, tenant settings screens (general, members, teams,
+   customers, edges, inbound mailboxes, project categories), platform screens (tenants,
+   cross-tenant edges, users, account requests), then the tickets and projects modules on the
+   new routes and DTOs (parties, tenant numbers + reference), Singpass removed.

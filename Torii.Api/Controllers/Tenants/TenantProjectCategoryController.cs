@@ -3,13 +3,17 @@ using Microsoft.AspNetCore.Mvc;
 using Torii.Api.Dtos;
 using Torii.Api.Managers;
 using Torii.Api.Models;
+using Torii.Api.Services.Tenancy;
 
-namespace Torii.Api.Controllers.Admin;
+namespace Torii.Api.Controllers.Tenants;
 
-/// <summary>Global project categories, chosen by users when they create a project.</summary>
-[Authorize(Roles = PlatformRoles.SuperAdmin)]
-[Route("api/admin/project-categories")]
-public class AdminProjectCategoryController(ProjectCategoryManager categories) : ToriController
+/// <summary>Project categories of a tenant, chosen when a project is created (R35).</summary>
+[Authorize]
+[RequireStaff]
+[RequireFeature(Feature.PROJECTS)]
+[RequireTenantRole(TenantRole.TENANT_ADMIN, TenantRole.PROJECT_MANAGER)]
+[Route("api/t/{tenant}/projects/categories")]
+public class TenantProjectCategoryController(ProjectCategoryManager categories) : ToriController
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<ProjectCategoryDto>>> List(CancellationToken ct)

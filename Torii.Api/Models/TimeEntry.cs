@@ -4,7 +4,7 @@ namespace Torii.Api.Models;
 /// Time booked on a task by one of its responsibles (<c>CreatedById</c> = <see cref="UserId"/>).
 /// Hidden with its task when the task is deleted.
 /// </summary>
-public class TimeEntry : Entity
+public class TimeEntry : TenantEntity
 {
     public long ProjectTaskId { get; set; }
     public ProjectTask ProjectTask { get; set; } = null!;

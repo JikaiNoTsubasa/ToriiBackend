@@ -135,7 +135,7 @@ public partial class TaskManager
     public async Task MoveAsync(
         string projectCode, string taskCode, MoveTaskRequest request, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var task = await LiveOf(project.Id).FirstOrDefaultAsync(t => t.Code == taskCode, ct)
                    ?? throw NotFoundException.For("Task", taskCode);
         var tree = await LoadTreeAsync(project.Id, ct);
@@ -200,7 +200,7 @@ public partial class TaskManager
     /// </summary>
     public async Task DeleteAsync(string projectCode, string taskCode, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var tree = await LoadTreeAsync(project.Id, ct);
         var root = tree.FindByCode(taskCode) ?? throw NotFoundException.For("Task", taskCode);
 

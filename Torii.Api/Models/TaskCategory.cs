@@ -5,7 +5,7 @@ namespace Torii.Api.Models;
 /// per project among live categories; a category used by a live task, or the last live
 /// category of a project, cannot be deleted.
 /// </summary>
-public class TaskCategory : Entity
+public class TaskCategory : TenantEntity
 {
     /// <summary>Categories given to every new project.</summary>
     public static readonly string[] DefaultNames = ["Other", "Frontend", "Backend"];

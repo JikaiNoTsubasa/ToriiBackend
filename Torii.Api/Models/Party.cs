@@ -40,11 +40,4 @@ public abstract class Party : Entity
 public class Team : Party;
 
 /// <summary>External customer of a tenant; its members are the portal users of the tenant.</summary>
-public class Customer : Party
-{
-    /// <summary>
-    /// Feature flag: members of this customer see the Projects menu and can manage projects.
-    /// Transitional until projects belong to the tenant (phase 4 of docs/multi-tenant.md).
-    /// </summary>
-    public bool ProjectsEnabled { get; set; }
-}
+public class Customer : Party;
