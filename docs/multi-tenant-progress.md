@@ -19,10 +19,10 @@ Update this file at the end of every work session: it is the entry point to resu
 |---|---|---|
 | 1. Platform layer (tenants, features, members + roles, super admin, tenant context, query filters, write guard, counters, `/api/me`, platform tenants API, Singpass removal) | **Done** | **Done** (6a, 6e) |
 | 2. Parties (`Team` / `Customer`, tenant settings for teams and customers) | **Done** | **Done** (6d) |
-| 3. Tickets (parties as participants, edges, `TenantTicket` + reference, visibility, `/t/{tenant}` routes, notifications, files per tenant, inbound mailboxes) | **Done** (see gaps) | **Done** (6b, 6d) except the inbound mailboxes screen |
+| 3. Tickets (parties as participants, edges, `TenantTicket` + reference, visibility, `/t/{tenant}` routes, notifications, files per tenant, inbound mailboxes) | **Done** (see gaps) | **Done** (6b, 6d, 6f) |
 | 4. Projects (tenant ownership, optional customer, `PROJECT_MANAGER`, categories, codes per tenant) | **Done** | **Done** (6c, 6d) |
 | 5. Audit log (R43–R49: automatic data-change entries, security events, downloads, retention, platform API) | **Done** | **Done** (6e) |
-| 6. Frontend (tenant routes and switcher, settings and platform screens incl. audit log, modules) | — | **Done** except the inbound mailboxes screen |
+| 6. Frontend (tenant routes and switcher, settings and platform screens incl. audit log, modules) | — | **Done** |
 
 ## Phase 1 — done (2026-12-24)
 
@@ -274,17 +274,16 @@ messages). Both builds (development and production) pass; nothing was run agains
 | 6c | `7ebbdb2` | Projects / tasks on the tenant API, optional and changeable customer, create / edit / delete for `PROJECT_MANAGER`, tenant links |
 | 6d | `05742bb` | Tenant settings `/t/:tenant/settings/{general,members,teams,customers,edges,project-categories}`; old `/api/admin` customer / edge screens removed |
 | 6e | `09f5ccb` | Platform screens `/platform/{tenants,users,account-requests,edges,audit-log}`: organizations (create with modules and first admin, edit, modules, delete with slug confirmation, open), cross-tenant edges (same screen as the tenant edges, organization then party pickers), audit log (filters period / organization / action / source / text, details with `changes`, CSV export) |
+| 6f | `b9e7ffe` | Inbound mailboxes `/t/:tenant/settings/inbound-mailboxes[/:id]`: list, form (IMAP, password or Microsoft 365 OAuth2, secret kept when empty, folders, receiving party, default sender among the parties with an active edge to it, ticket defaults), details (last error, test, read now, edit, delete, emails with status filter, retry, `.eml` download) |
 
 Remaining on the frontend:
 
-- **Inbound mailboxes screen** (`/api/t/{tenant}/settings/inbound-mailboxes…`): never existed in the
-  frontend; to build (IMAP / M365 settings, test, poll, processed emails, retry, raw).
 - Pickers of organizations (platform edges, audit log filter) load the first 100 tenants only.
 - Manual check of every screen against the API once the migrations are applied.
 
 ## Next step
 
 1. Backend docs: **done**. Phase 5 audit log: **done** (see above); apply `AddAuditLog`.
-2. Phase 6 — frontend: **done** (see above), except the inbound mailboxes screen.
+2. Phase 6 — frontend: **done** (see above).
 3. Apply the four migrations (`AddTenancy`, `AddPartiesAndSharedTickets`, `TenantProjects`,
    `AddAuditLog`) and test the whole flow manually (Bruno collection + frontend).
