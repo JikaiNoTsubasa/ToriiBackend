@@ -142,10 +142,11 @@ Update this file at the end of every work session: it is the entry point to resu
 - Task files in the tenant's folder, task notifications carry the tenant (only shown to staff
   members of that tenant), Excel export shows the tenant's ticket number.
 
-### Left to do on the backend
+### Backend docs
 
-- README (Authentication, Tickets, Inbound emails, Administration, Singpass, Structure) and the
-  `projects.md` amendments (R31–R35).
+README rewritten (multi-tenancy section and route table, platform administration, tenant
+settings, tickets, inbound emails, projects, structure; Singpass section removed);
+`projects.md` amended by a header block (R31–R35). The backend part of the spec is complete.
 
 ## Database
 
@@ -226,8 +227,7 @@ To apply on `ToriiFrontend` (branch `feature/archi-multi-client`):
 
 ## Next step
 
-1. Backend docs: update the README (multi-tenancy overview, routes, roles, removal of Singpass
-   and of `/api/admin`) and amend `projects.md` with R31–R35.
+1. Backend docs: **done** (README rewritten for the multi-tenancy, `projects.md` amended).
 2. Phase 5 — frontend (`ToriiFrontend`, branch `feature/archi-multi-client`), following the
    "Frontend" section of the spec and the [Frontend impact](#frontend-impact-api-changes-so-far)
    table above: `/api/me` at startup, routes under `/t/:tenant/…` with a tenant switcher, menus
