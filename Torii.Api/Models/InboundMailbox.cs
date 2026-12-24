@@ -51,7 +51,7 @@ public class InboundMailbox : Entity
     public string? ProtectedSecret { get; set; }
 
     /// <summary>Microsoft 365 only: directory (tenant) id.</summary>
-    public string? TenantId { get; set; }
+    public string? MicrosoftTenantId { get; set; }
 
     /// <summary>Microsoft 365 only: application (client) id.</summary>
     public string? ClientId { get; set; }

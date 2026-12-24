@@ -6,7 +6,7 @@ using Torii.Api.Models;
 
 namespace Torii.Api.Controllers.Admin;
 
-[Authorize(Roles = nameof(UserRole.ADMIN))]
+[Authorize(Roles = PlatformRoles.SuperAdmin)]
 [Route("api/admin/customers")]
 public class AdminCustomerController(CustomerManager customers) : ToriController
 {

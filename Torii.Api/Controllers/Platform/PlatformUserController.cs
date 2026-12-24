@@ -4,11 +4,11 @@ using Torii.Api.Dtos;
 using Torii.Api.Managers;
 using Torii.Api.Models;
 
-namespace Torii.Api.Controllers.Admin;
+namespace Torii.Api.Controllers.Platform;
 
-[Authorize(Roles = nameof(UserRole.ADMIN))]
-[Route("api/admin/users")]
-public class AdminUserController(UserManager users) : ToriController
+[Authorize(Roles = PlatformRoles.SuperAdmin)]
+[Route("api/platform/users")]
+public class PlatformUserController(UserManager users) : ToriController
 {
     /// <summary>
     /// Users (email or name search). <c>activeOnly</c> hides disabled users;

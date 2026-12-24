@@ -31,7 +31,7 @@ public class ProfileManager(ToriiDbContext db, IFileStorage storage) : ToriManag
                    u.Position,
                    u.AvatarUrl,
                    u.AvatarStorageKey != null,
-                   u.Role,
+                   u.IsSuperAdmin,
                    u.CreatedAt,
                    u.Customers
                        .Where(c => !c.IsDeleted)

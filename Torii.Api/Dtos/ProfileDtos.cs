@@ -11,7 +11,7 @@ public record ProfileDto(
     string? Position,
     string AvatarUrl,
     bool HasCustomAvatar,
-    UserRole Role,
+    bool IsSuperAdmin,
     DateTime CreatedAt,
     IReadOnlyList<CustomerRefDto> Customers);
 

@@ -1,13 +1,29 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Torii.Api.Models;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Data;
 
 /// <summary>
 /// Torii EF Core context. Add the business data model DbSets here.
+/// Every <see cref="ITenantOwned"/> entity is filtered on the request's tenant
+/// (<see cref="ITenantContext"/>; no tenant resolved = no row) and checked on save
+/// (see <see cref="GuardTenantWrites"/>).
 /// </summary>
-public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContext(options)
+public class ToriiDbContext(DbContextOptions<ToriiDbContext> options, ITenantContext tenant) : DbContext(options)
 {
+    /// <summary>Tenant of the query filters (read by EF on every query, not cached in the model).</summary>
+    private long? CurrentTenantId => tenant.TenantId;
+
+    /// <summary>Platform managers switched the tenant filters off (<see cref="ITenantContext.Bypass"/>).</summary>
+    private bool TenantFiltersBypassed => tenant.IsBypassed;
+
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<TenantFeature> TenantFeatures => Set<TenantFeature>();
+    public DbSet<TenantMember> TenantMembers => Set<TenantMember>();
+    public DbSet<TenantMemberRole> TenantMemberRoles => Set<TenantMemberRole>();
+    public DbSet<TenantCounter> TenantCounters => Set<TenantCounter>();
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Ticket> Tickets => Set<Ticket>();
@@ -20,7 +36,6 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
     public DbSet<ChannelFile> ChannelFiles => Set<ChannelFile>();
     public DbSet<TicketActivity> TicketActivities => Set<TicketActivity>();
     public DbSet<Notification> Notifications => Set<Notification>();
-    public DbSet<SingpassConfig> SingpassConfigs => Set<SingpassConfig>();
     public DbSet<ProjectCategory> ProjectCategories => Set<ProjectCategory>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<TaskCategory> TaskCategories => Set<TaskCategory>();
@@ -52,9 +67,72 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
     /// <summary>SQL function formatting the next code, created by the AddProjectTasks migration.</summary>
     public const string TaskCodeFunction = "next_task_code";
 
+    /// <summary>
+    /// SQL function <c>next_tenant_value(tenant_id bigint, counter text, year int) RETURNS bigint</c>
+    /// incrementing a <see cref="TenantCounter"/> (to create in the migration, see
+    /// docs/multi-tenant-progress.md).
+    /// </summary>
+    public const string TenantValueFunction = "next_tenant_value";
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<Tenant>(entity =>
+        {
+            entity.Property(t => t.Name).HasMaxLength(128);
+            // Unique among live tenants (the manager also ignores the case).
+            entity.HasIndex(t => t.Name).IsUnique().HasFilter("\"IsDeleted\" = false");
+            // Stored lowercase; unique forever (deleted tenants keep it: it appears in URLs).
+            entity.Property(t => t.Slug).HasMaxLength(32);
+            entity.HasIndex(t => t.Slug).IsUnique();
+        });
+
+        modelBuilder.Entity<TenantFeature>(entity =>
+        {
+            entity.HasKey(f => new { f.TenantId, f.Feature });
+            entity.HasOne(f => f.Tenant)
+                  .WithMany(t => t.Features)
+                  .HasForeignKey(f => f.TenantId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TenantMember>(entity =>
+        {
+            // One live membership per (tenant, user).
+            entity.HasIndex(m => new { m.TenantId, m.UserId })
+                  .IsUnique()
+                  .HasFilter("\"IsDeleted\" = false");
+            // "Tenants of the user" (/api/me).
+            entity.HasIndex(m => m.UserId);
+            entity.HasOne(m => m.Tenant)
+                  .WithMany(t => t.Members)
+                  .HasForeignKey(m => m.TenantId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(m => m.User)
+                  .WithMany(u => u.TenantMemberships)
+                  .HasForeignKey(m => m.UserId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TenantMemberRole>(entity =>
+        {
+            entity.HasKey(r => new { r.TenantMemberId, r.Role });
+            entity.HasOne(r => r.TenantMember)
+                  .WithMany(m => m.Roles)
+                  .HasForeignKey(r => r.TenantMemberId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TenantCounter>(entity =>
+        {
+            entity.HasKey(c => new { c.TenantId, c.Name, c.Year });
+            entity.Property(c => c.Name).HasMaxLength(16);
+            entity.HasOne<Tenant>()
+                  .WithMany()
+                  .HasForeignKey(c => c.TenantId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
 
         modelBuilder.Entity<User>(entity =>
         {
@@ -63,8 +141,6 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
             entity.Property(u => u.DisplayName).HasMaxLength(128);
             entity.Property(u => u.Position).HasMaxLength(128);
             entity.Property(u => u.AccountType).HasDefaultValue(AccountType.APPLICATION);
-            entity.Property(u => u.SingpassSubject).HasMaxLength(64);
-            entity.HasIndex(u => u.SingpassSubject).IsUnique().HasFilter("\"SingpassSubject\" IS NOT NULL");
         });
 
         modelBuilder.Entity<RefreshToken>(entity =>
@@ -254,14 +330,6 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .WithMany()
                   .HasForeignKey(n => n.LastTaskCommentId)
                   .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<SingpassConfig>(entity =>
-        {
-            entity.Property(c => c.Id).ValueGeneratedNever();
-            entity.Property(c => c.ClientId).HasMaxLength(64);
-            entity.Property(c => c.RedirectUri).HasMaxLength(512);
-            entity.Property(c => c.Scopes).HasMaxLength(256);
         });
 
         modelBuilder.Entity<ProjectCategory>(entity =>
@@ -483,7 +551,7 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
             entity.Property(m => m.Host).HasMaxLength(255);
             entity.Property(m => m.Username).HasMaxLength(256);
             entity.Property(m => m.ProtectedSecret).HasMaxLength(4000);
-            entity.Property(m => m.TenantId).HasMaxLength(64);
+            entity.Property(m => m.MicrosoftTenantId).HasMaxLength(64);
             entity.Property(m => m.ClientId).HasMaxLength(64);
             entity.Property(m => m.Folder).HasMaxLength(255);
             entity.Property(m => m.ProcessedFolder).HasMaxLength(255);
@@ -535,7 +603,84 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .OnDelete(DeleteBehavior.SetNull);
         });
 
+        ApplyTenantFilters(modelBuilder);
+
         // Always last: covers the enums of every entity declared above.
         modelBuilder.UseUpperCaseEnumStrings();
     }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        GuardTenantWrites();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        GuardTenantWrites();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <summary>
+    /// Filters every <see cref="ITenantOwned"/> entity (root types only: a TPH hierarchy is
+    /// filtered through its root) on <see cref="CurrentTenantId"/>, unless bypassed.
+    /// </summary>
+    private void ApplyTenantFilters(ModelBuilder modelBuilder)
+    {
+        // e => TenantFiltersBypassed || e.TenantId == CurrentTenantId, built on the concrete type
+        // (a property read through the interface would not translate). Referencing this context
+        // lets EF read both values per query.
+        var self = Expression.Constant(this);
+        var bypassed = Expression.Property(self, nameof(TenantFiltersBypassed));
+        var current = Expression.Property(self, nameof(CurrentTenantId));
+
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            if (entityType.BaseType is not null || !typeof(ITenantOwned).IsAssignableFrom(entityType.ClrType))
+                continue;
+
+            var e = Expression.Parameter(entityType.ClrType, "e");
+            var sameTenant = Expression.Equal(
+                Expression.Convert(Expression.Property(e, nameof(ITenantOwned.TenantId)), typeof(long?)),
+                current);
+            modelBuilder.Entity(entityType.ClrType)
+                        .HasQueryFilter(Expression.Lambda(Expression.OrElse(bypassed, sameTenant), e));
+
+            // Tenants are soft-deleted: their rows always keep them referenced.
+            foreach (var fk in entityType.GetForeignKeys().Where(fk => fk.PrincipalEntityType.ClrType == typeof(Tenant)))
+                fk.DeleteBehavior = DeleteBehavior.Restrict;
+        }
+    }
+
+    /// <summary>
+    /// Write guard of tenant-owned rows: a new row without tenant gets the context's; a row of
+    /// another tenant, or a tenant change, is a bug and throws (platform managers bypass it).
+    /// </summary>
+    private void GuardTenantWrites()
+    {
+        if (tenant.IsBypassed)
+            return;
+
+        foreach (var entry in ChangeTracker.Entries<ITenantOwned>())
+        {
+            var name = entry.Metadata.ClrType.Name;
+            switch (entry.State)
+            {
+                case EntityState.Added when entry.Entity.TenantId == 0:
+                    entry.Entity.TenantId = tenant.TenantId
+                        ?? throw new InvalidOperationException($"Cannot add a {name} without a tenant context.");
+                    break;
+                case EntityState.Added when entry.Entity.TenantId != tenant.TenantId:
+                    throw TenantMismatch(name, entry.Entity.TenantId);
+                case EntityState.Modified or EntityState.Deleted:
+                    var original = entry.Property(x => x.TenantId).OriginalValue;
+                    if (original != tenant.TenantId || entry.Entity.TenantId != original)
+                        throw TenantMismatch(name, original);
+                    break;
+            }
+        }
+    }
+
+    private InvalidOperationException TenantMismatch(string entity, long rowTenantId) =>
+        new($"A {entity} of tenant {rowTenantId} cannot be written in the context of tenant {tenant.TenantId?.ToString() ?? "(none)"}.");
 }

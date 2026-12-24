@@ -4,12 +4,12 @@ using Torii.Api.Dtos;
 using Torii.Api.Managers;
 using Torii.Api.Models;
 
-namespace Torii.Api.Controllers.Admin;
+namespace Torii.Api.Controllers.Platform;
 
-/// <summary>Accounts requested through /register, waiting for an administrator's decision.</summary>
-[Authorize(Roles = nameof(UserRole.ADMIN))]
-[Route("api/admin/account-requests")]
-public class AdminAccountRequestController(AccountRequestManager requests) : ToriController
+/// <summary>Accounts requested through /register, waiting for a super admin's decision.</summary>
+[Authorize(Roles = PlatformRoles.SuperAdmin)]
+[Route("api/platform/account-requests")]
+public class PlatformAccountRequestController(AccountRequestManager requests) : ToriController
 {
     /// <summary>Pending requests, oldest first.</summary>
     [HttpGet]

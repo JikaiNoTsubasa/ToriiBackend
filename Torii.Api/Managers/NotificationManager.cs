@@ -105,11 +105,11 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
         await _dbContext.SaveChangesAsync(ct);
     }
 
-    /// <summary>Tells every active administrator that <paramref name="requesterId"/> requested an account.</summary>
+    /// <summary>Tells every active super admin that <paramref name="requesterId"/> requested an account.</summary>
     public async Task NotifyAccountRequestAsync(long requesterId, CancellationToken ct = default)
     {
         var adminIds = await _dbContext.Users
-            .Where(u => u.Role == UserRole.ADMIN && u.IsActive && !u.IsDeleted)
+            .Where(u => u.IsSuperAdmin && u.IsActive && !u.IsDeleted)
             .Select(u => u.Id)
             .ToListAsync(ct);
 
@@ -212,7 +212,6 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
                         .ToList(),
                 Actor = new UserRefDto(n.Actor.Id, n.Actor.DisplayName, n.Actor.AvatarUrl),
                 ActorEmail = n.Actor.Email,
-                ActorAccountType = n.Actor.AccountType,
                 Content = n.LastMessage == null ? null : n.LastMessage.Content,
                 ForwardedContent = n.LastMessage == null || n.LastMessage.ForwardedFrom == null
                     ? null
@@ -232,9 +231,7 @@ public partial class NotificationManager(ToriiDbContext db) : ToriManager(db)
             {
                 var preview = n.Type switch
                 {
-                    NotificationType.ACCOUNT_REQUESTED => n.ActorAccountType == AccountType.SINGPASS
-                        ? $"{n.ActorEmail} · Singpass account"
-                        : n.ActorEmail,
+                    NotificationType.ACCOUNT_REQUESTED => n.ActorEmail,
                     NotificationType.TASK_ASSIGNED => n.TaskTitle ?? "",
                     NotificationType.TASK_COMMENTED => Excerpt(n.TaskComment ?? ""),
                     _ => Excerpt(n.Content ?? ""),

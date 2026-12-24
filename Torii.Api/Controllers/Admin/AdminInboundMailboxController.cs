@@ -6,8 +6,8 @@ using Torii.Api.Models;
 
 namespace Torii.Api.Controllers.Admin;
 
-/// <summary>Inbound mailboxes: emails read over IMAP become tickets (ADMIN only).</summary>
-[Authorize(Roles = nameof(UserRole.ADMIN))]
+/// <summary>Inbound mailboxes: emails read over IMAP become tickets (super admins until they move to the tenant settings).</summary>
+[Authorize(Roles = PlatformRoles.SuperAdmin)]
 [Route("api/admin/inbound-mailboxes")]
 public class AdminInboundMailboxController(InboundMailboxManager mailboxes) : ToriController
 {

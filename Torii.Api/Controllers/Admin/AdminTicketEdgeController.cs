@@ -7,7 +7,7 @@ using Torii.Api.Models;
 namespace Torii.Api.Controllers.Admin;
 
 /// <summary>Ticket configuration: which customer may send tickets to which other customer.</summary>
-[Authorize(Roles = nameof(UserRole.ADMIN))]
+[Authorize(Roles = PlatformRoles.SuperAdmin)]
 [Route("api/admin/ticket-edges")]
 public class AdminTicketEdgeController(TicketEdgeManager edges) : ToriController
 {

@@ -13,13 +13,7 @@ public class AuthService(
     NotificationManager notifications,
     ILogger<AuthService> logger) : IAuthService
 {
-    public Task<RegistrationResponse> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
-        => RequestAccountAsync(
-            new AccountRequest(request.Email, request.DisplayName, request.Position,
-                BCrypt.Net.BCrypt.HashPassword(request.Password), AccountType.APPLICATION),
-            ct);
-
-    public async Task<RegistrationResponse> RequestAccountAsync(AccountRequest request, CancellationToken ct = default)
+    public async Task<RegistrationResponse> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
     {
         var email = request.Email.Trim().ToLowerInvariant();
         var displayName = request.DisplayName.Trim();
@@ -31,18 +25,14 @@ public class AuthService(
 
         if (await db.Users.AnyAsync(u => u.Email == email, ct))
             throw new ConflictException("An account already exists with this email.");
-        if (request.SingpassSubject is not null &&
-            await db.Users.AnyAsync(u => u.SingpassSubject == request.SingpassSubject, ct))
-            throw new ConflictException("An account is already linked to this Singpass account.");
 
         var user = new User
         {
             Email = email,
-            PasswordHash = request.PasswordHash,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
             DisplayName = displayName,
             Position = User.NormalizePosition(request.Position),
-            AccountType = request.AccountType,
-            SingpassSubject = request.SingpassSubject,
+            AccountType = AccountType.APPLICATION,
             Status = AccountStatus.PENDING,
             IsActive = false,
             UpdatedAt = null,
@@ -55,15 +45,6 @@ public class AuthService(
         logger.LogInformation("Account requested ({AccountType}): {Email} (user {UserId}).",
             user.AccountType, email, user.Id);
         return new RegistrationResponse(user.Email, user.Status);
-    }
-
-    public Task<AuthResponse> SignInAsync(User user, CancellationToken ct = default)
-    {
-        if (user.Status != AccountStatus.ACTIVE)
-            throw new AccountNotActiveException(user.Status);
-        if (!user.IsActive || user.IsDeleted)
-            throw new AuthenticationException("This account is disabled.");
-        return IssueTokensAsync(user, ct);
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default)

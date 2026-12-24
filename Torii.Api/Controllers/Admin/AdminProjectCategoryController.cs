@@ -7,7 +7,7 @@ using Torii.Api.Models;
 namespace Torii.Api.Controllers.Admin;
 
 /// <summary>Global project categories, chosen by users when they create a project.</summary>
-[Authorize(Roles = nameof(UserRole.ADMIN))]
+[Authorize(Roles = PlatformRoles.SuperAdmin)]
 [Route("api/admin/project-categories")]
 public class AdminProjectCategoryController(ProjectCategoryManager categories) : ToriController
 {

@@ -13,7 +13,7 @@ using Torii.Api.Logging;
 using Torii.Api.Managers;
 using Torii.Api.Services;
 using Torii.Api.Services.InboundMail;
-using Torii.Api.Services.Singpass;
+using Torii.Api.Services.Tenancy;
 
 // Console logger until the host is built, so startup failures are logged too.
 Log.Logger = LoggingExtensions.CreateBootstrapLogger();
@@ -53,11 +53,13 @@ try
     builder.Services.AddScoped<TaskFolderManager>();
     builder.Services.AddScoped<TaskManager>();
 
-    // --- Singpass (FAPI 2.0): sign-in attempts are kept in memory ---
-    builder.Services.AddMemoryCache();
-    builder.Services.AddHttpClient<SingpassClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
-    builder.Services.AddScoped<SingpassConfigManager>();
-    builder.Services.AddScoped<SingpassAuthService>();
+    // --- Tenancy: tenant context of the request (filled by TenantContextFilter), platform managers ---
+    builder.Services.AddScoped<TenantContext>();
+    builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
+    builder.Services.AddScoped<TenantContextResolver>();
+    builder.Services.AddScoped<TenantManager>();
+    builder.Services.AddScoped<TenantMemberManager>();
+
     builder.Services.AddSingleton<IFileStorage, DiskFileStorage>();
 
     // --- Inbound emails (IMAP mailboxes → tickets), configured by administrators ---
@@ -119,7 +121,7 @@ try
 
     // --- JSON: enums as UPPERCASE strings, as in the database ---
     // Controllers (MVC) and the rest of the pipeline (ProblemDetails, OpenAPI) share the same rule.
-    builder.Services.AddControllers()
+    builder.Services.AddControllers(options => options.Filters.Add<TenantContextFilter>())
         .AddJsonOptions(options => options.JsonSerializerOptions.UseUpperCaseEnumStrings());
     builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.UseUpperCaseEnumStrings());
     builder.Services.AddOpenApi();

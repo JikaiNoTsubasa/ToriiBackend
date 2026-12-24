@@ -191,7 +191,7 @@ public class InboundMailboxManager(
         var username = request.Username.Trim();
         var folder = request.Folder.Trim();
         var processedFolder = string.IsNullOrWhiteSpace(request.ProcessedFolder) ? null : request.ProcessedFolder.Trim();
-        var tenantId = string.IsNullOrWhiteSpace(request.TenantId) ? null : request.TenantId.Trim();
+        var tenantId = string.IsNullOrWhiteSpace(request.MicrosoftTenantId) ? null : request.MicrosoftTenantId.Trim();
         var clientId = string.IsNullOrWhiteSpace(request.ClientId) ? null : request.ClientId.Trim();
         var secret = string.IsNullOrEmpty(request.Secret) ? null : request.Secret;
 
@@ -236,7 +236,7 @@ public class InboundMailboxManager(
         mailbox.Username = username;
         if (secret is not null)
             mailbox.ProtectedSecret = secrets.Protect(secret);
-        mailbox.TenantId = request.AuthMethod == MailAuthMethod.MICROSOFT_OAUTH2 ? tenantId : null;
+        mailbox.MicrosoftTenantId = request.AuthMethod == MailAuthMethod.MICROSOFT_OAUTH2 ? tenantId : null;
         mailbox.ClientId = request.AuthMethod == MailAuthMethod.MICROSOFT_OAUTH2 ? clientId : null;
         mailbox.Folder = folder;
         mailbox.ProcessedFolder = processedFolder;
@@ -258,7 +258,7 @@ public class InboundMailboxManager(
         m.AuthMethod,
         m.Username,
         m.ProtectedSecret != null,
-        m.TenantId,
+        m.MicrosoftTenantId,
         m.ClientId,
         m.Folder,
         m.ProcessedFolder,
