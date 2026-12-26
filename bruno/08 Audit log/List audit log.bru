@@ -1,0 +1,19 @@
+meta {
+  name: List audit log
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/platform/audit-logs?page=1&pageSize=50
+  body: none
+  auth: inherit
+}
+
+script:post-response {
+  if (res.status === 200 && res.body.items.length > 0) bru.setVar("auditLogId", res.body.items[0].id);
+}
+
+docs {
+  Filters: from, to (UTC), tenantId, actorId, action (repeatable), source, entityType, entityId, search.
+}

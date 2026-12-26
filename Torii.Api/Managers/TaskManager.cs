@@ -8,14 +8,15 @@ using Torii.Api.Dtos;
 using Torii.Api.Exceptions;
 using Torii.Api.Models;
 using Torii.Api.Services;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Managers;
 
 /// <summary>
 /// Tasks of the projects: a tree per project (unlimited depth), with categories, statuses,
 /// estimates, responsibles, booked time, a discussion, files and an activity history.
-/// Access follows the project's visibility (<see cref="ProjectManager.QueryVisibleTo"/>): every
-/// user who sees the project manages its tasks; only responsibles book time.
+/// Access follows the project's visibility (<see cref="ProjectManager.QueryVisible"/>): every
+/// staff member who sees the project manages its tasks; only responsibles book time.
 /// Budget rule: when a task has an estimate, the estimates of its direct live children must not
 /// add up to more than it (<see cref="TaskBudgetException"/>).
 /// </summary>
@@ -25,27 +26,32 @@ public partial class TaskManager(
     TaskCategoryManager categories,
     TaskFolderManager folders,
     TicketManager tickets,
+    ITenantContext tenant,
     IFileStorage storage,
     IOptions<FileStorageOptions> storageOptions,
     NotificationManager notifications) : ToriManager(db)
 {
     /// <summary>A visible task, resolved from its project and task codes.</summary>
-    private sealed record TaskScope(long ProjectId, long CustomerId, long Id);
+    private sealed record TaskScope(long ProjectId, long Id);
 
     private IQueryable<ProjectTask> LiveOf(long projectId)
         => _dbContext.ProjectTasks.Where(t => t.ProjectId == projectId && !t.IsDeleted);
 
-    /// <summary>Users who can be made responsible: active members of the project's customer.</summary>
-    private IQueryable<User> AssignableUsers(long customerId)
-        => _dbContext.Users.Where(u =>
-            u.IsActive && !u.IsDeleted && u.Status == AccountStatus.ACTIVE
-            && u.Customers.Any(c => c.Id == customerId));
+    /// <summary>
+    /// Users who can be made responsible (R33): active staff members of the tenant (tenant members
+    /// are filtered on the context by EF).
+    /// </summary>
+    private IQueryable<User> AssignableUsers()
+        => _dbContext.TenantMembers
+            .Where(m => m.IsActive && !m.IsDeleted)
+            .Select(m => m.User)
+            .Where(u => u.IsActive && !u.IsDeleted && u.Status == AccountStatus.ACTIVE);
 
     /// <summary>Assignable users of the project, by name.</summary>
     public async Task<IReadOnlyList<UserRefDto>> ListMembersAsync(string projectCode, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
-        return await AssignableUsers(project.CustomerId)
+        var project = await projects.GetScopeAsync(projectCode, ct);
+        return await AssignableUsers()
             .AsNoTracking()
             .OrderBy(u => u.DisplayName)
             .Select(u => new UserRefDto(u.Id, u.DisplayName, u.AvatarUrl))
@@ -55,35 +61,36 @@ public partial class TaskManager(
     /// <summary>Every live task of the project, flat, ordered by parent then position.</summary>
     public async Task<IReadOnlyList<TaskListItemDto>> ListAsync(string projectCode, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         return await ListItemsAsync(project.Id, taskCode: null, ct);
     }
 
     public async Task<TaskDetailsDto> GetAsync(string projectCode, string taskCode, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         return await GetDetailsAsync(project.Id, taskCode, userId, ct);
     }
 
     public async Task<TaskDetailsDto> CreateAsync(
         string projectCode, CreateTaskRequest request, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var title = NormalizeTitle(request.Title);
         var description = NormalizeDescription(request.Description);
         await EnsureCategoryAsync(project.Id, request.CategoryId, ct);
-        var responsibleIds = await ValidateResponsiblesAsync(project.CustomerId, request.ResponsibleIds, new HashSet<long>(), ct);
+        var responsibleIds = await ValidateResponsiblesAsync(request.ResponsibleIds, new HashSet<long>(), ct);
 
         long? parentId = null;
         long? folderId = null;
         var ticketNumber = string.IsNullOrWhiteSpace(request.TicketNumber) ? null : request.TicketNumber.Trim();
+        long? ticketId = null;
         if (string.IsNullOrWhiteSpace(request.ParentCode))
         {
             folderId = request.FolderId;
             if (folderId is { } id)
                 await folders.EnsureExistsAsync(project.Id, id, ct);
             if (ticketNumber is not null)
-                await EnsureTicketLinkableAsync(ticketNumber, project.CustomerId, userId, ct);
+                ticketId = await EnsureTicketLinkableAsync(ticketNumber, ct);
         }
         else if (ticketNumber is not null)
         {
@@ -107,7 +114,7 @@ public partial class TaskManager(
             ProjectId = project.Id,
             ParentId = parentId,
             FolderId = folderId,
-            TicketNumber = ticketNumber,
+            TicketId = ticketId,
             Position = await SiblingsOf(project.Id, parentId, folderId).CountAsync(ct),
             Title = title,
             Description = description,
@@ -137,7 +144,7 @@ public partial class TaskManager(
     public async Task<TaskDetailsDto> UpdateAsync(
         string projectCode, string taskCode, UpdateTaskRequest request, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var task = await LiveOf(project.Id)
                        .Include(t => t.Responsibles)
                        .FirstOrDefaultAsync(t => t.Code == taskCode, ct)
@@ -148,7 +155,7 @@ public partial class TaskManager(
         if (task.CategoryId != request.CategoryId)
             await EnsureCategoryAsync(project.Id, request.CategoryId, ct);
         var current = task.Responsibles.Select(r => r.UserId).ToHashSet();
-        var responsibleIds = await ValidateResponsiblesAsync(project.CustomerId, request.ResponsibleIds, current, ct);
+        var responsibleIds = await ValidateResponsiblesAsync(request.ResponsibleIds, current, ct);
         if (request.EstimatedMinutes != task.EstimatedMinutes && request.EstimatedMinutes is { } estimate)
             await EnsureEstimateAllowedAsync(task, estimate, ct);
         var changesFolder = task.ParentId == null && task.FolderId != request.FolderId;
@@ -221,7 +228,7 @@ public partial class TaskManager(
     public async Task<TaskListItemDto> UpdateStatusAsync(
         string projectCode, string taskCode, ProjectTaskStatus status, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var task = await LiveOf(project.Id).FirstOrDefaultAsync(t => t.Code == taskCode, ct)
                    ?? throw NotFoundException.For("Task", taskCode);
 
@@ -295,18 +302,18 @@ public partial class TaskManager(
 
     /// <summary>
     /// Distinct responsible ids; the ones not already assigned must be assignable (400 otherwise),
-    /// so a responsible who left the customer does not block saving the task.
+    /// so a responsible who left the organization does not block saving the task.
     /// </summary>
     private async Task<List<long>> ValidateResponsiblesAsync(
-        long customerId, IReadOnlyList<long>? requested, IReadOnlySet<long> alreadyAssigned, CancellationToken ct)
+        IReadOnlyList<long>? requested, IReadOnlySet<long> alreadyAssigned, CancellationToken ct)
     {
         var ids = (requested ?? []).Distinct().ToList();
         var toCheck = ids.Where(id => !alreadyAssigned.Contains(id)).ToList();
         if (toCheck.Count > 0 &&
-            await AssignableUsers(customerId).CountAsync(u => toCheck.Contains(u.Id), ct) != toCheck.Count)
+            await AssignableUsers().CountAsync(u => toCheck.Contains(u.Id), ct) != toCheck.Count)
             throw new ValidationException(new Dictionary<string, string[]>
             {
-                ["responsibleIds"] = ["Responsibles must be active members of the project's customer."],
+                ["responsibleIds"] = ["Responsibles must be active members of the organization."],
             });
         return ids;
     }
@@ -314,13 +321,13 @@ public partial class TaskManager(
     /// <summary>The visible task <paramref name="taskCode"/> of the project (404 otherwise).</summary>
     private async Task<TaskScope> FindTaskAsync(string projectCode, string taskCode, long userId, CancellationToken ct)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var id = await LiveOf(project.Id)
                      .Where(t => t.Code == taskCode)
                      .Select(t => (long?)t.Id)
                      .FirstOrDefaultAsync(ct)
                  ?? throw NotFoundException.For("Task", taskCode);
-        return new TaskScope(project.Id, project.CustomerId, id);
+        return new TaskScope(project.Id, id);
     }
 
     /// <summary>List items of the project (or only <paramref name="taskCode"/>), with their time figures.</summary>
@@ -361,7 +368,7 @@ public partial class TaskManager(
                                t.Comments.Count(c => !c.IsDeleted),
                                t.UpdatedAt),
                            t.Description,
-                           t.TicketNumber,
+                           t.TicketId,
                            CreatedBy = new UserRefDto(t.CreatedBy.Id, t.CreatedBy.DisplayName, t.CreatedBy.AvatarUrl),
                            t.CreatedAt,
                        })
@@ -372,7 +379,7 @@ public partial class TaskManager(
         var r = task.Row;
         var ancestors = tree.AncestorsOf(r.Id).Select(a => new TaskRefDto(a.Code, a.Title)).ToList();
         int? remaining = r.EstimatedMinutes is { } estimate ? estimate - tree.ChildEstimateSum(r.Id) : null;
-        var ticket = task.TicketNumber is { } number ? await VisibleTicketAsync(number, userId, ct) : null;
+        var ticket = task.TicketId is { } linkedTicketId ? await VisibleTicketAsync(linkedTicketId, ct) : null;
 
         return new TaskDetailsDto(
             r.Id, r.Code, r.ParentId, r.FolderId, r.Position, r.Title, task.Description, r.Status, r.Category, r.Responsibles,

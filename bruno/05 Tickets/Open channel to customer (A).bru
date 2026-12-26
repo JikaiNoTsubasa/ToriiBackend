@@ -1,0 +1,28 @@
+meta {
+  name: Open channel to customer (A)
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantA}}/tickets/{{ticketNumberA}}/channels
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "sourcePartyId": {{teamAId}},
+    "targetPartyId": {{customerId}},
+    "content": "<p>Is your printer affected too?</p>"
+  }
+}
+
+script:post-response {
+  const channel = (res.body.channels || []).find(c => !c.isInternal && c.id !== Number(bru.getVar("channelId")));
+  if (channel) bru.setVar("secondChannelId", channel.id);
+}
+
+docs {
+  Needs the team → customer edge of the tenant settings.
+}

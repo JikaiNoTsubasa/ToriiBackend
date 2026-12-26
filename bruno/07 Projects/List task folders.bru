@@ -1,0 +1,11 @@
+meta {
+  name: List task folders
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}/task-folders
+  body: none
+  auth: inherit
+}

@@ -1,0 +1,17 @@
+meta {
+  name: Update cross-tenant edge
+  type: http
+  seq: 12
+}
+
+put {
+  url: {{baseUrl}}/api/platform/edges/{{crossEdgeId}}
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "isActive": true
+  }
+}

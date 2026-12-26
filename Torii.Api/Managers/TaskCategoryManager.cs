@@ -17,7 +17,7 @@ public class TaskCategoryManager(ToriiDbContext db, ProjectManager projects) : T
 
     public async Task<IReadOnlyList<TaskCategoryDto>> ListAsync(string projectCode, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         return await ActiveOf(project.Id)
             .AsNoTracking()
             .OrderBy(c => c.Name)
@@ -28,7 +28,7 @@ public class TaskCategoryManager(ToriiDbContext db, ProjectManager projects) : T
     public async Task<TaskCategoryDto> CreateAsync(
         string projectCode, TaskCategoryUpsertRequest request, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var name = NormalizeName(request.Name);
         await EnsureNameFreeAsync(project.Id, name, excludedId: null, ct);
 
@@ -48,7 +48,7 @@ public class TaskCategoryManager(ToriiDbContext db, ProjectManager projects) : T
     public async Task<TaskCategoryDto> RenameAsync(
         string projectCode, long id, TaskCategoryUpsertRequest request, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var category = await FindTrackedAsync(project.Id, id, ct);
         var name = NormalizeName(request.Name);
         await EnsureNameFreeAsync(project.Id, name, excludedId: id, ct);
@@ -64,7 +64,7 @@ public class TaskCategoryManager(ToriiDbContext db, ProjectManager projects) : T
 
     public async Task DeleteAsync(string projectCode, long id, long userId, CancellationToken ct = default)
     {
-        var project = await projects.GetScopeAsync(projectCode, userId, ct);
+        var project = await projects.GetScopeAsync(projectCode, ct);
         var category = await FindTrackedAsync(project.Id, id, ct);
 
         if (await _dbContext.ProjectTasks.AnyAsync(t => t.CategoryId == id && !t.IsDeleted, ct))

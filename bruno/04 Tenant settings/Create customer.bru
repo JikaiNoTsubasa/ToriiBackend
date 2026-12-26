@@ -1,0 +1,21 @@
+meta {
+  name: Create customer
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/customers
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Acme"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar("customerId", res.body.id);
+}

@@ -1,0 +1,11 @@
+meta {
+  name: Dashboard (A)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/dashboard
+  body: none
+  auth: inherit
+}

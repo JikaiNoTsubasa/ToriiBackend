@@ -1,18 +1,40 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Torii.Api.Models;
+using Torii.Api.Services.Auditing;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Data;
 
 /// <summary>
 /// Torii EF Core context. Add the business data model DbSets here.
+/// Every <see cref="ITenantOwned"/> entity is filtered on the request's tenant
+/// (<see cref="ITenantContext"/>; no tenant resolved = no row) and checked on save
+/// (see <see cref="GuardTenantWrites"/>).
 /// </summary>
-public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContext(options)
+public class ToriiDbContext(DbContextOptions<ToriiDbContext> options, ITenantContext tenant, IAuditContext audit)
+    : DbContext(options)
 {
+    /// <summary>Tenant of the query filters (read by EF on every query, not cached in the model).</summary>
+    private long? CurrentTenantId => tenant.TenantId;
+
+    /// <summary>Platform managers switched the tenant filters off (<see cref="ITenantContext.Bypass"/>).</summary>
+    private bool TenantFiltersBypassed => tenant.IsBypassed;
+
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<TenantFeature> TenantFeatures => Set<TenantFeature>();
+    public DbSet<TenantMember> TenantMembers => Set<TenantMember>();
+    public DbSet<TenantMemberRole> TenantMemberRoles => Set<TenantMemberRole>();
+    public DbSet<TenantCounter> TenantCounters => Set<TenantCounter>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Ticket> Tickets => Set<Ticket>();
+    public DbSet<TenantTicket> TenantTickets => Set<TenantTicket>();
     public DbSet<TicketChannel> TicketChannels => Set<TicketChannel>();
     public DbSet<ChannelParticipant> ChannelParticipants => Set<ChannelParticipant>();
+    public DbSet<Party> Parties => Set<Party>();
+    public DbSet<Team> Teams => Set<Team>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<TicketEdge> TicketEdges => Set<TicketEdge>();
     public DbSet<TicketMessage> TicketMessages => Set<TicketMessage>();
@@ -20,7 +42,6 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
     public DbSet<ChannelFile> ChannelFiles => Set<ChannelFile>();
     public DbSet<TicketActivity> TicketActivities => Set<TicketActivity>();
     public DbSet<Notification> Notifications => Set<Notification>();
-    public DbSet<SingpassConfig> SingpassConfigs => Set<SingpassConfig>();
     public DbSet<ProjectCategory> ProjectCategories => Set<ProjectCategory>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<TaskCategory> TaskCategories => Set<TaskCategory>();
@@ -34,27 +55,93 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
     public DbSet<InboundMailbox> InboundMailboxes => Set<InboundMailbox>();
     public DbSet<InboundEmail> InboundEmails => Set<InboundEmail>();
 
-    /// <summary>Ticket number sequence (TI000001, TI000002…).</summary>
-    public const string TicketNumberSequence = "TicketNumbers";
-
-    /// <summary>SQL function formatting the next number, created by the AddTicket migration.</summary>
-    public const string TicketNumberFunction = "next_ticket_number";
-
-    /// <summary>Project code sequence (PRJ000001, PRJ000002…).</summary>
-    public const string ProjectCodeSequence = "ProjectCodes";
-
-    /// <summary>SQL function formatting the next code, created by the AddProjects migration.</summary>
-    public const string ProjectCodeFunction = "next_project_code";
-
-    /// <summary>Task code sequence (TA000001, TA000002…).</summary>
-    public const string TaskCodeSequence = "TaskCodes";
-
-    /// <summary>SQL function formatting the next code, created by the AddProjectTasks migration.</summary>
-    public const string TaskCodeFunction = "next_task_code";
+    /// <summary>
+    /// SQL function <c>next_tenant_value(tenant_id bigint, counter text, year int) RETURNS bigint</c>
+    /// incrementing a <see cref="TenantCounter"/>, created by the AddTenancy migration and used by
+    /// the code triggers of TenantTickets, Projects and ProjectTasks.
+    /// </summary>
+    public const string TenantValueFunction = "next_tenant_value";
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<Tenant>(entity =>
+        {
+            entity.Property(t => t.Name).HasMaxLength(128);
+            // Unique among live tenants (the manager also ignores the case).
+            entity.HasIndex(t => t.Name).IsUnique().HasFilter("\"IsDeleted\" = false");
+            // Stored lowercase; unique forever (deleted tenants keep it: it appears in URLs).
+            entity.Property(t => t.Slug).HasMaxLength(32);
+            entity.HasIndex(t => t.Slug).IsUnique();
+        });
+
+        modelBuilder.Entity<TenantFeature>(entity =>
+        {
+            entity.HasKey(f => new { f.TenantId, f.Feature });
+            entity.HasOne(f => f.Tenant)
+                  .WithMany(t => t.Features)
+                  .HasForeignKey(f => f.TenantId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TenantMember>(entity =>
+        {
+            // One live membership per (tenant, user).
+            entity.HasIndex(m => new { m.TenantId, m.UserId })
+                  .IsUnique()
+                  .HasFilter("\"IsDeleted\" = false");
+            // "Tenants of the user" (/api/me).
+            entity.HasIndex(m => m.UserId);
+            entity.HasOne(m => m.Tenant)
+                  .WithMany(t => t.Members)
+                  .HasForeignKey(m => m.TenantId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(m => m.User)
+                  .WithMany(u => u.TenantMemberships)
+                  .HasForeignKey(m => m.UserId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TenantMemberRole>(entity =>
+        {
+            entity.HasKey(r => new { r.TenantMemberId, r.Role });
+            entity.HasOne(r => r.TenantMember)
+                  .WithMany(m => m.Roles)
+                  .HasForeignKey(r => r.TenantMemberId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            // Append-only, no foreign keys (R46): see the TR_AuditLogs_AppendOnly trigger.
+            entity.Property(a => a.ActorName).HasMaxLength(128);
+            entity.Property(a => a.ActorEmail).HasMaxLength(256);
+            entity.Property(a => a.TenantSlug).HasMaxLength(32);
+            entity.Property(a => a.EntityType).HasMaxLength(64);
+            entity.Property(a => a.EntityId).HasMaxLength(64);
+            entity.Property(a => a.EntityLabel).HasMaxLength(256);
+            entity.Property(a => a.Changes).HasColumnType("jsonb");
+            entity.Property(a => a.HttpMethod).HasMaxLength(16);
+            entity.Property(a => a.Path).HasMaxLength(512);
+            entity.Property(a => a.IpAddress).HasMaxLength(64);
+            entity.Property(a => a.UserAgent).HasMaxLength(512);
+            entity.Property(a => a.TraceId).HasMaxLength(128);
+            entity.HasIndex(a => a.OccurredAt);
+            entity.HasIndex(a => new { a.TenantId, a.OccurredAt });
+            entity.HasIndex(a => new { a.ActorId, a.OccurredAt });
+            entity.HasIndex(a => new { a.EntityType, a.EntityId });
+        });
+
+        modelBuilder.Entity<TenantCounter>(entity =>
+        {
+            entity.HasKey(c => new { c.TenantId, c.Name, c.Year });
+            entity.Property(c => c.Name).HasMaxLength(16);
+            entity.HasOne<Tenant>()
+                  .WithMany()
+                  .HasForeignKey(c => c.TenantId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
 
         modelBuilder.Entity<User>(entity =>
         {
@@ -63,8 +150,6 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
             entity.Property(u => u.DisplayName).HasMaxLength(128);
             entity.Property(u => u.Position).HasMaxLength(128);
             entity.Property(u => u.AccountType).HasDefaultValue(AccountType.APPLICATION);
-            entity.Property(u => u.SingpassSubject).HasMaxLength(64);
-            entity.HasIndex(u => u.SingpassSubject).IsUnique().HasFilter("\"SingpassSubject\" IS NOT NULL");
         });
 
         modelBuilder.Entity<RefreshToken>(entity =>
@@ -76,19 +161,14 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.HasSequence<long>(TicketNumberSequence);
-
         modelBuilder.Entity<Ticket>(entity =>
         {
-            entity.HasKey(t => t.Number);
-            // Generated by the database: concurrency-safe (sequence), unique (primary key).
-            entity.Property(t => t.Number)
-                  .HasMaxLength(16)
-                  .HasDefaultValueSql($"{TicketNumberFunction}()")
-                  .ValueGeneratedOnAdd();
+            // Platform-wide reference, generated by the app (TicketReferences).
+            entity.Property(t => t.Reference).HasMaxLength(TicketReferences.Length);
+            entity.HasIndex(t => t.Reference).IsUnique();
             entity.HasMany(t => t.Channels)
                 .WithOne(t => t.Ticket)
-                .HasForeignKey(t => t.TicketNumber)
+                .HasForeignKey(t => t.TicketId)
                 .OnDelete(DeleteBehavior.Cascade);
             // Restrict: users are soft-deleted, so the creator stays referenced.
             entity.HasOne(t => t.CreatedBy)
@@ -97,56 +177,88 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .OnDelete(DeleteBehavior.Restrict);
         });
 
-        modelBuilder.Entity<Customer>(entity =>
+        modelBuilder.Entity<TenantTicket>(entity =>
         {
-            entity.HasMany(c => c.Members)
-                  .WithMany(u => u.Customers)
+            entity.HasKey(tt => new { tt.TenantId, tt.TicketId });
+            // Set by the BEFORE INSERT trigger of the table (next_tenant_value), read back by EF.
+            entity.Property(tt => tt.Number)
+                  .HasMaxLength(16)
+                  .ValueGeneratedOnAdd();
+            entity.HasIndex(tt => new { tt.TenantId, tt.Number }).IsUnique();
+            entity.HasIndex(tt => tt.TicketId);
+            entity.HasOne(tt => tt.Tenant)
+                  .WithMany()
+                  .HasForeignKey(tt => tt.TenantId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(tt => tt.Ticket)
+                  .WithMany(t => t.TenantTickets)
+                  .HasForeignKey(tt => tt.TicketId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Party>(entity =>
+        {
+            entity.ToTable("Parties");
+            entity.HasDiscriminator(p => p.Kind)
+                  .HasValue<Team>(PartyKind.TEAM)
+                  .HasValue<Customer>(PartyKind.CUSTOMER);
+            entity.Property(p => p.Name).HasMaxLength(128);
+            // Unique per tenant and kind among live parties (the manager also ignores the case).
+            entity.HasIndex(p => new { p.TenantId, p.Kind, p.Name })
+                  .IsUnique()
+                  .HasFilter("\"IsDeleted\" = false");
+            entity.HasOne(p => p.Tenant)
+                  .WithMany()
+                  .HasForeignKey(p => p.TenantId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(p => p.Members)
+                  .WithMany(u => u.Parties)
                   .UsingEntity<Dictionary<string, object>>(
-                      "CustomerMembers",
+                      "PartyMembers",
                       j => j.HasOne<User>().WithMany().HasForeignKey("UserId").OnDelete(DeleteBehavior.Cascade),
-                      j => j.HasOne<Customer>().WithMany().HasForeignKey("CustomerId").OnDelete(DeleteBehavior.Cascade),
+                      j => j.HasOne<Party>().WithMany().HasForeignKey("PartyId").OnDelete(DeleteBehavior.Cascade),
                       j =>
                       {
-                          j.HasKey("CustomerId", "UserId");
-                          j.HasIndex("UserId"); // visibility query: "customers of the user"
+                          j.HasKey("PartyId", "UserId");
+                          j.HasIndex("UserId"); // visibility query: "parties of the user"
                       });
         });
 
         modelBuilder.Entity<ChannelParticipant>(entity =>
         {
-            entity.HasKey(p => new { p.TicketChannelId, p.CustomerId });
-            entity.HasIndex(p => p.CustomerId);
+            entity.HasKey(p => new { p.TicketChannelId, p.PartyId });
+            entity.HasIndex(p => p.PartyId);
 
             entity.HasOne(p => p.TicketChannel)
                   .WithMany(ch => ch.Participants)
                   .HasForeignKey(p => p.TicketChannelId)
                   .OnDelete(DeleteBehavior.Cascade);
 
-            // Restrict: a customer still taking part in a ticket cannot be deleted.
-            entity.HasOne(p => p.Customer)
+            // Restrict: a party still taking part in a ticket cannot be hard-deleted.
+            entity.HasOne(p => p.Party)
                   .WithMany(c => c.ChannelParticipations)
-                  .HasForeignKey(p => p.CustomerId)
+                  .HasForeignKey(p => p.PartyId)
                   .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<TicketEdge>(entity =>
         {
             entity.ToTable(t => t.HasCheckConstraint(
-                "CK_TicketEdges_DifferentCustomers", "\"SourceCustomerId\" <> \"TargetCustomerId\""));
+                "CK_TicketEdges_DifferentParties", "\"SourcePartyId\" <> \"TargetPartyId\""));
 
             // One live edge per direction; soft-deleted edges do not block re-creation.
-            entity.HasIndex(e => new { e.SourceCustomerId, e.TargetCustomerId })
+            entity.HasIndex(e => new { e.SourcePartyId, e.TargetPartyId })
                   .IsUnique()
                   .HasFilter("\"IsDeleted\" = false");
-            entity.HasIndex(e => e.TargetCustomerId);
+            entity.HasIndex(e => e.TargetPartyId);
 
-            entity.HasOne(e => e.SourceCustomer)
+            entity.HasOne(e => e.SourceParty)
                   .WithMany()
-                  .HasForeignKey(e => e.SourceCustomerId)
+                  .HasForeignKey(e => e.SourcePartyId)
                   .OnDelete(DeleteBehavior.Restrict);
-            entity.HasOne(e => e.TargetCustomer)
+            entity.HasOne(e => e.TargetParty)
                   .WithMany()
-                  .HasForeignKey(e => e.TargetCustomerId)
+                  .HasForeignKey(e => e.TargetPartyId)
                   .OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -174,6 +286,10 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
 
         modelBuilder.Entity<StoredFile>(entity =>
         {
+            entity.HasOne<Tenant>()
+                  .WithMany()
+                  .HasForeignKey(f => f.TenantId)
+                  .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(f => f.StorageKey).IsUnique();
             entity.Property(f => f.StorageKey).HasMaxLength(256);
             entity.Property(f => f.FileName).HasMaxLength(255);
@@ -219,8 +335,12 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
 
         modelBuilder.Entity<Notification>(entity =>
         {
-            // Unread list / count of a user, newest first.
-            entity.HasIndex(n => new { n.UserId, n.ReadAt, n.CreatedAt });
+            // Unread list / count of a user in a tenant, newest first.
+            entity.HasIndex(n => new { n.UserId, n.TenantId, n.ReadAt, n.CreatedAt });
+            entity.HasOne(n => n.Tenant)
+                  .WithMany()
+                  .HasForeignKey(n => n.TenantId)
+                  .OnDelete(DeleteBehavior.Restrict);
             // Coalescing lookup when a message is posted.
             entity.HasIndex(n => new { n.TicketChannelId, n.ReadAt });
 
@@ -230,7 +350,7 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(n => n.Ticket)
                   .WithMany()
-                  .HasForeignKey(n => n.TicketNumber)
+                  .HasForeignKey(n => n.TicketId)
                   .OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(n => n.TicketChannel)
                   .WithMany()
@@ -256,33 +376,22 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<SingpassConfig>(entity =>
-        {
-            entity.Property(c => c.Id).ValueGeneratedNever();
-            entity.Property(c => c.ClientId).HasMaxLength(64);
-            entity.Property(c => c.RedirectUri).HasMaxLength(512);
-            entity.Property(c => c.Scopes).HasMaxLength(256);
-        });
-
         modelBuilder.Entity<ProjectCategory>(entity =>
         {
             entity.Property(c => c.Name).HasMaxLength(128);
-            // Soft-deleted categories do not block re-using their name.
-            entity.HasIndex(c => c.Name).IsUnique().HasFilter("\"IsDeleted\" = false");
+            // Unique per tenant; soft-deleted categories do not block re-using their name.
+            entity.HasIndex(c => new { c.TenantId, c.Name }).IsUnique().HasFilter("\"IsDeleted\" = false");
         });
-
-        modelBuilder.HasSequence<long>(ProjectCodeSequence);
 
         modelBuilder.Entity<Project>(entity =>
         {
-            // Generated by the database: concurrency-safe (sequence), unique (index).
+            // Set by the BEFORE INSERT trigger of the table (per-tenant counter), read back by EF.
             entity.Property(p => p.Code)
                   .HasMaxLength(16)
-                  .HasDefaultValueSql($"{ProjectCodeFunction}()")
                   .ValueGeneratedOnAdd();
-            entity.HasIndex(p => p.Code).IsUnique();
+            entity.HasIndex(p => new { p.TenantId, p.Code }).IsUnique();
             entity.Property(p => p.Name).HasMaxLength(200);
-            // Visibility query: "projects of the user's customers".
+            // Filter "projects of a customer".
             entity.HasIndex(p => p.CustomerId);
             entity.HasIndex(p => p.CategoryId);
 
@@ -328,19 +437,16 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .OnDelete(DeleteBehavior.Restrict);
         });
 
-        modelBuilder.HasSequence<long>(TaskCodeSequence);
-
         modelBuilder.Entity<ProjectTask>(entity =>
         {
             entity.ToTable(t => t.HasCheckConstraint(
                 "CK_ProjectTasks_EstimatedMinutes", "\"EstimatedMinutes\" IS NULL OR \"EstimatedMinutes\" > 0"));
 
-            // Generated by the database: concurrency-safe (sequence), unique (index).
+            // Set by the BEFORE INSERT trigger of the table (per-tenant counter), read back by EF.
             entity.Property(t => t.Code)
                   .HasMaxLength(16)
-                  .HasDefaultValueSql($"{TaskCodeFunction}()")
                   .ValueGeneratedOnAdd();
-            entity.HasIndex(t => t.Code).IsUnique();
+            entity.HasIndex(t => new { t.TenantId, t.Code }).IsUnique();
             entity.Property(t => t.Title).HasMaxLength(200);
             // Tree loading: the tasks of a project, by parent and rank.
             entity.HasIndex(t => new { t.ProjectId, t.ParentId, t.Position });
@@ -360,14 +466,14 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .WithMany(c => c.Tasks)
                   .HasForeignKey(t => t.CategoryId)
                   .OnDelete(DeleteBehavior.Restrict);
-            // One live task per ticket.
-            entity.Property(t => t.TicketNumber).HasMaxLength(16);
-            entity.HasIndex(t => t.TicketNumber)
+            // One live task per ticket and tenant (a shared ticket can have a task in each tenant).
+            entity.HasIndex(t => new { t.TenantId, t.TicketId })
                   .IsUnique()
-                  .HasFilter("\"TicketNumber\" IS NOT NULL AND \"IsDeleted\" = false");
+                  .HasFilter("\"TicketId\" IS NOT NULL AND \"IsDeleted\" = false");
+            entity.HasIndex(t => t.TicketId);
             entity.HasOne(t => t.Ticket)
                   .WithMany()
-                  .HasForeignKey(t => t.TicketNumber)
+                  .HasForeignKey(t => t.TicketId)
                   .OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(t => t.FolderId);
             entity.HasOne(t => t.Folder)
@@ -442,6 +548,10 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
         {
             entity.Property(a => a.FileName).HasMaxLength(255);
             entity.HasIndex(a => new { a.ProjectTaskId, a.CreatedAt });
+            entity.HasOne<Tenant>()
+                  .WithMany()
+                  .HasForeignKey(a => a.TenantId)
+                  .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasOne(a => a.ProjectTask)
                   .WithMany(t => t.Activities)
@@ -483,20 +593,20 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
             entity.Property(m => m.Host).HasMaxLength(255);
             entity.Property(m => m.Username).HasMaxLength(256);
             entity.Property(m => m.ProtectedSecret).HasMaxLength(4000);
-            entity.Property(m => m.TenantId).HasMaxLength(64);
+            entity.Property(m => m.MicrosoftTenantId).HasMaxLength(64);
             entity.Property(m => m.ClientId).HasMaxLength(64);
             entity.Property(m => m.Folder).HasMaxLength(255);
             entity.Property(m => m.ProcessedFolder).HasMaxLength(255);
             entity.Property(m => m.LastError).HasMaxLength(1000);
 
-            // Restrict: customers are soft-deleted, so they stay referenced.
-            entity.HasOne(m => m.TargetCustomer)
+            // Restrict: parties are soft-deleted, so they stay referenced.
+            entity.HasOne(m => m.TargetParty)
                   .WithMany()
-                  .HasForeignKey(m => m.TargetCustomerId)
+                  .HasForeignKey(m => m.TargetPartyId)
                   .OnDelete(DeleteBehavior.Restrict);
-            entity.HasOne(m => m.DefaultSourceCustomer)
+            entity.HasOne(m => m.DefaultSourceParty)
                   .WithMany()
-                  .HasForeignKey(m => m.DefaultSourceCustomerId)
+                  .HasForeignKey(m => m.DefaultSourcePartyId)
                   .OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -508,7 +618,10 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
             entity.Property(e => e.Subject).HasMaxLength(1000);
             entity.Property(e => e.Details).HasMaxLength(2000);
             entity.Property(e => e.RawStorageKey).HasMaxLength(256);
-            entity.Property(e => e.TicketNumber).HasMaxLength(16);
+            entity.HasOne<Tenant>()
+                  .WithMany()
+                  .HasForeignKey(e => e.TenantId)
+                  .OnDelete(DeleteBehavior.Restrict);
 
             // Deduplication: an email is processed once per mailbox.
             entity.HasIndex(e => new { e.MailboxId, e.MessageId }).IsUnique();
@@ -527,7 +640,7 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(e => e.Ticket)
                   .WithMany()
-                  .HasForeignKey(e => e.TicketNumber)
+                  .HasForeignKey(e => e.TicketId)
                   .OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(e => e.TicketMessage)
                   .WithMany()
@@ -535,7 +648,111 @@ public class ToriiDbContext(DbContextOptions<ToriiDbContext> options) : DbContex
                   .OnDelete(DeleteBehavior.SetNull);
         });
 
+        ApplyTenantFilters(modelBuilder);
+
         // Always last: covers the enums of every entity declared above.
         modelBuilder.UseUpperCaseEnumStrings();
     }
+
+    /// <summary>
+    /// Saves with the tenant write guard and the audit log (R43, R48): the changes are collected
+    /// before the save, and their <see cref="AuditLog"/> entries written right after it, in the
+    /// same transaction (an ambient one, or one opened here): no change without its entries.
+    /// </summary>
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        GuardTenantWrites();
+        var pending = AuditChangeCollector.Collect(ChangeTracker);
+        if (pending.Count == 0)
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+
+        using var transaction = Database.CurrentTransaction is null ? Database.BeginTransaction() : null;
+        var result = base.SaveChanges(acceptAllChangesOnSuccess);
+        AuditLogs.AddRange(pending.Select(p => AuditChangeCollector.ToEntry(p, audit, tenant)));
+        base.SaveChanges(acceptAllChangesOnSuccess);
+        transaction?.Commit();
+        return result;
+    }
+
+    /// <inheritdoc cref="SaveChanges(bool)"/>
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        GuardTenantWrites();
+        var pending = AuditChangeCollector.Collect(ChangeTracker);
+        if (pending.Count == 0)
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+
+        await using var transaction = Database.CurrentTransaction is null
+            ? await Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        AuditLogs.AddRange(pending.Select(p => AuditChangeCollector.ToEntry(p, audit, tenant)));
+        await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        if (transaction is not null)
+            await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    /// <summary>
+    /// Filters every <see cref="ITenantOwned"/> entity (root types only: a TPH hierarchy is
+    /// filtered through its root) on <see cref="CurrentTenantId"/>, unless bypassed.
+    /// </summary>
+    private void ApplyTenantFilters(ModelBuilder modelBuilder)
+    {
+        // e => TenantFiltersBypassed || e.TenantId == CurrentTenantId, built on the concrete type
+        // (a property read through the interface would not translate). Referencing this context
+        // lets EF read both values per query.
+        var self = Expression.Constant(this);
+        var bypassed = Expression.Property(self, nameof(TenantFiltersBypassed));
+        var current = Expression.Property(self, nameof(CurrentTenantId));
+
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            if (entityType.BaseType is not null || !typeof(ITenantOwned).IsAssignableFrom(entityType.ClrType))
+                continue;
+
+            var e = Expression.Parameter(entityType.ClrType, "e");
+            var sameTenant = Expression.Equal(
+                Expression.Convert(Expression.Property(e, nameof(ITenantOwned.TenantId)), typeof(long?)),
+                current);
+            modelBuilder.Entity(entityType.ClrType)
+                        .HasQueryFilter(Expression.Lambda(Expression.OrElse(bypassed, sameTenant), e));
+
+            // Tenants are soft-deleted: their rows always keep them referenced.
+            foreach (var fk in entityType.GetForeignKeys().Where(fk => fk.PrincipalEntityType.ClrType == typeof(Tenant)))
+                fk.DeleteBehavior = DeleteBehavior.Restrict;
+        }
+    }
+
+    /// <summary>
+    /// Write guard of tenant-owned rows: a new row without tenant gets the context's; a row of
+    /// another tenant, or a tenant change, is a bug and throws (platform managers bypass it).
+    /// </summary>
+    private void GuardTenantWrites()
+    {
+        if (tenant.IsBypassed)
+            return;
+
+        foreach (var entry in ChangeTracker.Entries<ITenantOwned>())
+        {
+            var name = entry.Metadata.ClrType.Name;
+            switch (entry.State)
+            {
+                case EntityState.Added when entry.Entity.TenantId == 0:
+                    entry.Entity.TenantId = tenant.TenantId
+                        ?? throw new InvalidOperationException($"Cannot add a {name} without a tenant context.");
+                    break;
+                case EntityState.Added when entry.Entity.TenantId != tenant.TenantId:
+                    throw TenantMismatch(name, entry.Entity.TenantId);
+                case EntityState.Modified or EntityState.Deleted:
+                    var original = entry.Property(x => x.TenantId).OriginalValue;
+                    if (original != tenant.TenantId || entry.Entity.TenantId != original)
+                        throw TenantMismatch(name, original);
+                    break;
+            }
+        }
+    }
+
+    private InvalidOperationException TenantMismatch(string entity, long rowTenantId) =>
+        new($"A {entity} of tenant {rowTenantId} cannot be written in the context of tenant {tenant.TenantId?.ToString() ?? "(none)"}.");
 }

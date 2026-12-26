@@ -49,7 +49,7 @@ public partial class TaskManager
             foreach (var file in files)
             {
                 await using var content = file.OpenReadStream();
-                var key = await storage.SaveAsync(content, ct);
+                var key = await storage.SaveAsync(tenant.TenantId, content, ct);
                 written.Add(key);
 
                 var fileName = TicketManager.SanitizeFileName(file.FileName);
@@ -58,6 +58,7 @@ public partial class TaskManager
                     ProjectTaskId = task.Id,
                     StoredFile = new StoredFile
                     {
+                        TenantId = tenant.TenantId,
                         StorageKey = key,
                         FileName = fileName,
                         ContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType,

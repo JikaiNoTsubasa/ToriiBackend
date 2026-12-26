@@ -1,15 +1,15 @@
 namespace Torii.Api.Models;
 
 /// <summary>
-/// Customer taking part in a <see cref="TicketChannel"/>. The channel is
-/// bidirectional: all participants are equivalent. Composite key
-/// (channel, customer): a customer appears only once per channel.
+/// Party (team or customer, of any tenant) taking part in a <see cref="TicketChannel"/>. The
+/// channel is bidirectional: all participants are equivalent. Composite key (channel, party):
+/// a party appears only once per channel.
 /// </summary>
 public class ChannelParticipant
 {
     public long TicketChannelId { get; set; }
     public TicketChannel TicketChannel { get; set; } = null!;
 
-    public long CustomerId { get; set; }
-    public Customer Customer { get; set; } = null!;
+    public long PartyId { get; set; }
+    public Party Party { get; set; } = null!;
 }

@@ -1,0 +1,27 @@
+meta {
+  name: Add member (new account)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/members
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "email": "bob@s2i.example.com",
+    "displayName": "Bob",
+    "password": "password123",
+    "roles": []
+  }
+}
+
+script:post-response {
+  if (res.status === 201) {
+    bru.setVar("memberId", res.body.id);
+    bru.setVar("bobUserId", res.body.user.id);
+  }
+}

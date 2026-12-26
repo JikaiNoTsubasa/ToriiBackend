@@ -75,8 +75,8 @@ public record TaskDetailsDto(
 /// <summary>
 /// Task creation, as a root task (in <see cref="FolderId"/>, null = no folder) or under
 /// <see cref="ParentCode"/> (the folder is then ignored). <see cref="TicketNumber"/> links a root
-/// task to a ticket the user sees, when the project's customer takes part in it (one task per
-/// ticket).
+/// task to a ticket the user sees in the tenant (its tenant number; one task per ticket and
+/// tenant).
 /// </summary>
 public record CreateTaskRequest(
     [Required, MaxLength(200)] string Title,
@@ -202,13 +202,13 @@ public record TicketLinkedTaskDto(
     ProjectTaskStatus Status);
 
 /// <summary>Project in which a task can be created for a ticket.</summary>
-public record TicketTaskProjectDto(string Code, string Name, string CustomerName);
+public record TicketTaskProjectDto(string Code, string Name, string? CustomerName);
 
 /// <summary>
 /// Task side of a ticket. <see cref="Task"/> = the linked task when the user sees its project;
 /// <see cref="HasTask"/> = a task exists (even in a project the user does not see), so no other
-/// one can be created; <see cref="Projects"/> = projects of the user whose customer takes part in
-/// the ticket (empty when a task exists).
+/// one can be created in this tenant; <see cref="Projects"/> = the tenant's projects the user
+/// sees (empty when a task exists).
 /// </summary>
 public record TicketTaskLinkDto(
     TicketLinkedTaskDto? Task,

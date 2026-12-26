@@ -1,0 +1,29 @@
+meta {
+  name: Create ticket in B for A
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantB}}/tickets
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "sourcePartyId": {{teamBId}},
+    "targetPartyId": {{teamAId}},
+    "title": "Printer down",
+    "content": "<p>The printer of the front desk is down.</p>",
+    "type": "INCIDENT",
+    "priority": "HIGH"
+  }
+}
+
+script:post-response {
+  if (res.status === 200) {
+    bru.setVar("ticketNumberB", res.body.number);
+    bru.setVar("ticketReference", res.body.reference);
+  }
+}

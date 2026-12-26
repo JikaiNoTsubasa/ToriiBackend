@@ -134,7 +134,7 @@ public sealed class InboundMailboxPoller(
 
         if (email is null && summary.Size > MaxEmailBytes)
         {
-            db.InboundEmails.Add(NewRecord(mailbox.Id, messageId, summary.Envelope, InboundEmailStatus.REJECTED,
+            db.InboundEmails.Add(NewRecord(mailbox, messageId, summary.Envelope, InboundEmailStatus.REJECTED,
                 $"Email too large ({summary.Size / 1024 / 1024} MB, {MaxEmailBytes / 1024 / 1024} MB max)."));
             await db.SaveChangesAsync(ct);
             counts.Rejected++;
@@ -150,7 +150,7 @@ public sealed class InboundMailboxPoller(
         else
         {
             message = await folder.GetMessageAsync(summary.UniqueId, ct);
-            email ??= NewRecord(mailbox.Id, messageId, summary.Envelope, InboundEmailStatus.RECEIVED, null);
+            email ??= NewRecord(mailbox, messageId, summary.Envelope, InboundEmailStatus.RECEIVED, null);
             if (email.Id == 0)
                 db.InboundEmails.Add(email);
             await StoreRawAsync(email, message, ct);
@@ -192,14 +192,14 @@ public sealed class InboundMailboxPoller(
                 .SetProperty(e => e.Details, details)
                 .SetProperty(e => e.ProcessedAt, now)
                 .SetProperty(e => e.AuthorId, outcome.AuthorId)
-                .SetProperty(e => e.TicketNumber, outcome.TicketNumber)
+                .SetProperty(e => e.TicketId, outcome.TicketId)
                 .SetProperty(e => e.TicketMessageId, outcome.TicketMessageId), ct);
 
         email.Status = outcome.Status;
         email.Details = details;
         email.ProcessedAt = now;
         email.AuthorId = outcome.AuthorId;
-        email.TicketNumber = outcome.TicketNumber;
+        email.TicketId = outcome.TicketId;
         email.TicketMessageId = outcome.TicketMessageId;
         return outcome.Status;
     }
@@ -210,7 +210,7 @@ public sealed class InboundMailboxPoller(
         using var raw = new MemoryStream();
         await message.WriteToAsync(raw, ct);
         raw.Position = 0;
-        email.RawStorageKey = await storage.SaveAsync(raw, ct);
+        email.RawStorageKey = await storage.SaveAsync(email.TenantId, raw, ct);
         email.RawSize = raw.Length;
         email.Subject = Truncate(message.Subject ?? "", 1000);
         email.SentAt = message.Date == DateTimeOffset.MinValue ? null : message.Date.UtcDateTime;
@@ -230,12 +230,13 @@ public sealed class InboundMailboxPoller(
         }
     }
 
-    private static InboundEmail NewRecord(long mailboxId, string messageId, Envelope? envelope, InboundEmailStatus status, string? details)
+    private static InboundEmail NewRecord(InboundMailbox mailbox, string messageId, Envelope? envelope, InboundEmailStatus status, string? details)
     {
         var from = envelope?.From.Mailboxes.FirstOrDefault();
         return new InboundEmail
         {
-            MailboxId = mailboxId,
+            TenantId = mailbox.TenantId,
+            MailboxId = mailbox.Id,
             MessageId = Truncate(messageId, 512),
             FromAddress = Truncate(from?.Address ?? "", 256),
             FromName = string.IsNullOrWhiteSpace(from?.Name) ? null : Truncate(from.Name, 256),

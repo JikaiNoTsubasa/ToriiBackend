@@ -1,0 +1,21 @@
+meta {
+  name: Create team
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/teams
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Development"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar("teamId", res.body.id);
+}

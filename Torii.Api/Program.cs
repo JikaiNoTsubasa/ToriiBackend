@@ -12,8 +12,9 @@ using Torii.Api.Json;
 using Torii.Api.Logging;
 using Torii.Api.Managers;
 using Torii.Api.Services;
+using Torii.Api.Services.Auditing;
 using Torii.Api.Services.InboundMail;
-using Torii.Api.Services.Singpass;
+using Torii.Api.Services.Tenancy;
 
 // Console logger until the host is built, so startup failures are logged too.
 Log.Logger = LoggingExtensions.CreateBootstrapLogger();
@@ -31,6 +32,7 @@ try
     builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
     var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();
     builder.Services.Configure<FileStorageOptions>(builder.Configuration.GetSection("Storage"));
+    builder.Services.Configure<AuditOptions>(builder.Configuration.GetSection("Audit"));
 
     // --- Database (PostgreSQL through EF Core) ---
     builder.Services.AddDbContext<ToriiDbContext>(options =>
@@ -41,7 +43,7 @@ try
     builder.Services.AddScoped<IAuthService, AuthService>();
     builder.Services.AddScoped<AdminSeeder>();
     builder.Services.AddScoped<TicketManager>();
-    builder.Services.AddScoped<CustomerManager>();
+    builder.Services.AddScoped<PartyManager>();
     builder.Services.AddScoped<UserManager>();
     builder.Services.AddScoped<TicketEdgeManager>();
     builder.Services.AddScoped<ProfileManager>();
@@ -53,11 +55,20 @@ try
     builder.Services.AddScoped<TaskFolderManager>();
     builder.Services.AddScoped<TaskManager>();
 
-    // --- Singpass (FAPI 2.0): sign-in attempts are kept in memory ---
-    builder.Services.AddMemoryCache();
-    builder.Services.AddHttpClient<SingpassClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
-    builder.Services.AddScoped<SingpassConfigManager>();
-    builder.Services.AddScoped<SingpassAuthService>();
+    // --- Tenancy: tenant context of the request (filled by TenantContextFilter), platform managers ---
+    builder.Services.AddScoped<TenantContext>();
+    builder.Services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
+    builder.Services.AddScoped<TenantContextResolver>();
+    builder.Services.AddScoped<TenantManager>();
+    builder.Services.AddScoped<TenantMemberManager>();
+
+    // --- Audit log (R43–R49): actor of the scope, event writer, platform reading, retention ---
+    builder.Services.AddScoped<AuditContext>();
+    builder.Services.AddScoped<IAuditContext>(sp => sp.GetRequiredService<AuditContext>());
+    builder.Services.AddScoped<AuditWriter>();
+    builder.Services.AddScoped<AuditLogManager>();
+    builder.Services.AddHostedService<AuditRetentionWorker>();
+
     builder.Services.AddSingleton<IFileStorage, DiskFileStorage>();
 
     // --- Inbound emails (IMAP mailboxes → tickets), configured by administrators ---
@@ -119,7 +130,7 @@ try
 
     // --- JSON: enums as UPPERCASE strings, as in the database ---
     // Controllers (MVC) and the rest of the pipeline (ProblemDetails, OpenAPI) share the same rule.
-    builder.Services.AddControllers()
+    builder.Services.AddControllers(options => options.Filters.Add<TenantContextFilter>())
         .AddJsonOptions(options => options.JsonSerializerOptions.UseUpperCaseEnumStrings());
     builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.UseUpperCaseEnumStrings());
     builder.Services.AddOpenApi();
@@ -140,6 +151,8 @@ try
     app.UseHttpsRedirection();
     app.UseCors(CorsPolicy);
     app.UseAuthentication();
+    // Actor and request of the audit entries (after authentication: reads the JWT claims).
+    app.UseMiddleware<AuditContextMiddleware>();
     app.UseAuthorization();
     app.MapControllers();
 

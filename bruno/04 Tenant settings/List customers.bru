@@ -1,0 +1,11 @@
+meta {
+  name: List customers
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/customers
+  body: none
+  auth: inherit
+}

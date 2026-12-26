@@ -1,0 +1,22 @@
+meta {
+  name: List tenants
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/platform/tenants?search=&page=1&pageSize=25
+  body: none
+  auth: inherit
+}
+
+script:post-response {
+  const a = res.body.items.find(t => t.slug === bru.getEnvVar("tenantA"));
+  const b = res.body.items.find(t => t.slug === bru.getEnvVar("tenantB"));
+  if (a) bru.setVar("tenantAId", a.id);
+  if (b) bru.setVar("tenantBId", b.id);
+}
+
+docs {
+  Also recovers the tenant ids when the tenants already exist.
+}

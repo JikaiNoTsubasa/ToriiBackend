@@ -1,0 +1,17 @@
+meta {
+  name: Add team member
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/teams/{{teamId}}/members
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "userId": {{bobUserId}}
+  }
+}

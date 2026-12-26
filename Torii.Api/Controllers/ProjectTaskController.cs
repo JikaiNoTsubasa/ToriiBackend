@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Torii.Api.Dtos;
 using Torii.Api.Managers;
+using Torii.Api.Models;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Controllers;
 
@@ -10,7 +12,9 @@ namespace Torii.Api.Controllers;
 /// manages its tasks; a project or task out of reach answers 404.
 /// </summary>
 [Authorize]
-[Route("api/projects/{projectCode}")]
+[RequireStaff]
+[RequireFeature(Feature.PROJECTS)]
+[Route("api/t/{tenant}/projects/{projectCode}")]
 public class ProjectTaskController(TaskManager tasks) : ToriController
 {
     /// <summary>Maximum size of one upload request (all files together).</summary>
@@ -35,7 +39,7 @@ public class ProjectTaskController(TaskManager tasks) : ToriController
     public async Task<ActionResult<TaskDetailsDto>> Create(string projectCode, CreateTaskRequest request, CancellationToken ct)
     {
         var created = await tasks.CreateAsync(projectCode, request, CurrentUserId, ct);
-        return CreatedAtAction(nameof(Get), new { projectCode, taskCode = created.Code }, created);
+        return CreatedAtAction(nameof(Get), new { tenant = CurrentTenant.Slug, projectCode, taskCode = created.Code }, created);
     }
 
     [HttpPut("tasks/{taskCode}")]
@@ -73,6 +77,8 @@ public class ProjectTaskController(TaskManager tasks) : ToriController
         string projectCode, [FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct)
     {
         var export = await tasks.ExportTimeAsync(projectCode, from, to, CurrentUserId, ct);
+        await AuditLog.WriteAsync(AuditAction.EXPORTED, nameof(Project), null, projectCode,
+            new { from, to, file = export.FileName }, ct: ct);
         return File(export.Content, TaskManager.XlsxContentType, export.FileName);
     }
 
@@ -144,6 +150,8 @@ public class ProjectTaskController(TaskManager tasks) : ToriController
     public async Task<IActionResult> DownloadFile(string projectCode, string taskCode, long id, CancellationToken ct)
     {
         var file = await tasks.OpenFileAsync(projectCode, taskCode, id, CurrentUserId, ct);
+        await AuditLog.WriteAsync(AuditAction.FILE_DOWNLOADED, nameof(TaskFile), id.ToString(), file.FileName,
+            new { project = projectCode, task = taskCode }, ct: ct);
         Response.Headers.XContentTypeOptions = "nosniff";
         return File(file.Content, "application/octet-stream", file.FileName);
     }

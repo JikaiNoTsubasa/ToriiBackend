@@ -1,0 +1,17 @@
+meta {
+  name: Post comment
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}/tasks/{{taskCode}}/comments
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "content": "<p>Ordered a new toner.</p>"
+  }
+}

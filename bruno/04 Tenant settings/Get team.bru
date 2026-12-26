@@ -1,0 +1,11 @@
+meta {
+  name: Get team
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenant}}/settings/teams/{{teamId}}
+  body: none
+  auth: inherit
+}

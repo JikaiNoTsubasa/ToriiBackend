@@ -4,43 +4,40 @@ using Torii.Api.Data;
 using Torii.Api.Dtos;
 using Torii.Api.Exceptions;
 using Torii.Api.Models;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Managers;
 
 /// <summary>
-/// Projects of the customers. Every member of a project's customer sees and manages it
-/// (create, update, delete); nobody else does, ADMIN included. Deletion is a soft delete.
+/// Projects of the tenant context (tenant-filtered by EF), optionally linked to one customer of
+/// the tenant (R31). Every staff member sees them and works on their tasks; creating, editing and
+/// deleting them needs PROJECT_MANAGER (checked by the controller, R32). Portal users never see
+/// them. Deletion is a soft delete.
 /// </summary>
-public class ProjectManager(ToriiDbContext db, ProjectCategoryManager categories) : ToriManager(db)
+public class ProjectManager(ToriiDbContext db, ITenantContext tenant, ProjectCategoryManager categories) : ToriManager(db)
 {
     public const int DefaultPageSize = 25;
     public const int MaxPageSize = 100;
 
     /// <summary>
-    /// Visibility rule, to reuse for every project access: a live project is visible if the
-    /// user is a member of its (live) customer and that customer has the Projects feature enabled.
+    /// Visibility rule (R31), to reuse for every project access: live projects of the tenant,
+    /// for its staff members (and super admins) while PROJECTS is enabled; nothing otherwise.
     /// </summary>
-    public IQueryable<Project> QueryVisibleTo(long userId) =>
-        _dbContext.Projects.Where(p =>
-            !p.IsDeleted && !p.Customer.IsDeleted && p.Customer.ProjectsEnabled
-            && p.Customer.Members.Any(u => u.Id == userId));
+    public IQueryable<Project> QueryVisible()
+    {
+        var allowed = tenant.HasFeature(Feature.PROJECTS) && (tenant.IsStaff || tenant.IsSuperAdmin);
+        return _dbContext.Projects.Where(p => allowed && !p.IsDeleted);
+    }
 
-    /// <summary>Live customers of the user that have the Projects feature enabled.</summary>
-    private IQueryable<Customer> ProjectCustomersOf(long userId) =>
-        _dbContext.Customers.Where(c =>
-            !c.IsDeleted && c.ProjectsEnabled && c.Members.Any(u => u.Id == userId));
-
-    /// <summary>Whether the Projects feature is enabled for at least one of the user's customers.</summary>
-    public Task<bool> IsEnabledForAsync(long userId, CancellationToken ct = default)
-        => ProjectCustomersOf(userId).AnyAsync(ct);
+    /// <summary>Live customers of the tenant, to link a project to.</summary>
+    private IQueryable<Customer> Customers => _dbContext.Customers.Where(c => c.TenantId == tenant.TenantId && !c.IsDeleted);
 
     /// <summary>One page of the projects visible to the user (newest first by default).</summary>
-    public async Task<PagedResult<ProjectDto>> ListVisibleAsync(
-        long userId, ProjectListQuery query, CancellationToken ct = default)
+    public async Task<PagedResult<ProjectDto>> ListVisibleAsync(ProjectListQuery query, CancellationToken ct = default)
     {
         var page = Math.Max(1, query.Page);
         var pageSize = Math.Clamp(query.PageSize, 1, MaxPageSize);
-        var projects = QueryVisibleTo(userId).AsNoTracking();
+        var projects = QueryVisible().AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
@@ -56,7 +53,7 @@ public class ProjectManager(ToriiDbContext db, ProjectCategoryManager categories
         if (query.CustomerIds is { } customerIds)
         {
             var wantedCustomers = customerIds.Distinct().ToList();
-            projects = projects.Where(p => wantedCustomers.Contains(p.CustomerId));
+            projects = projects.Where(p => p.CustomerId != null && wantedCustomers.Contains(p.CustomerId.Value));
         }
 
         var total = await projects.CountAsync(ct);
@@ -86,8 +83,8 @@ public class ProjectManager(ToriiDbContext db, ProjectCategoryManager categories
                 ? projects.OrderBy(p => p.Category.Name)
                 : projects.OrderByDescending(p => p.Category.Name),
             ProjectSortField.CUSTOMER => asc
-                ? projects.OrderBy(p => p.Customer.Name)
-                : projects.OrderByDescending(p => p.Customer.Name),
+                ? projects.OrderBy(p => p.Customer == null ? null : p.Customer.Name)
+                : projects.OrderByDescending(p => p.Customer == null ? null : p.Customer.Name),
             ProjectSortField.CREATED_BY => asc
                 ? projects.OrderBy(p => p.CreatedBy.DisplayName)
                 : projects.OrderByDescending(p => p.CreatedBy.DisplayName),
@@ -98,30 +95,30 @@ public class ProjectManager(ToriiDbContext db, ProjectCategoryManager categories
             : sorted.ThenByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id);
     }
 
-    /// <summary>Project details (404 when the user is not a member of its customer).</summary>
-    public async Task<ProjectDto> GetAsync(string code, long userId, CancellationToken ct = default)
-        => await QueryVisibleTo(userId)
+    /// <summary>Project details (404 when not visible).</summary>
+    public async Task<ProjectDto> GetAsync(string code, CancellationToken ct = default)
+        => await QueryVisible()
                .AsNoTracking()
                .Where(p => p.Code == code)
                .Select(ToDto)
                .FirstOrDefaultAsync(ct)
            ?? throw NotFoundException.For("Project", code);
 
-    /// <summary>Ids of a project visible to the user, to scope its tasks (404 otherwise).</summary>
-    public sealed record ProjectScope(long Id, long CustomerId);
+    /// <summary>Id of a visible project, to scope its tasks (404 otherwise).</summary>
+    public sealed record ProjectScope(long Id);
 
-    /// <summary>The project <paramref name="code"/> when it is visible to the user (404 otherwise).</summary>
-    public async Task<ProjectScope> GetScopeAsync(string code, long userId, CancellationToken ct = default)
-        => await QueryVisibleTo(userId)
+    /// <summary>The project <paramref name="code"/> when it is visible (404 otherwise).</summary>
+    public async Task<ProjectScope> GetScopeAsync(string code, CancellationToken ct = default)
+        => await QueryVisible()
                .Where(p => p.Code == code)
-               .Select(p => new ProjectScope(p.Id, p.CustomerId))
+               .Select(p => new ProjectScope(p.Id))
                .FirstOrDefaultAsync(ct)
            ?? throw NotFoundException.For("Project", code);
 
-    /// <summary>The user's customers and the live categories, for the project form.</summary>
-    public async Task<ProjectOptionsDto> GetOptionsAsync(long userId, CancellationToken ct = default)
+    /// <summary>The tenant's customers and live categories, for the project form.</summary>
+    public async Task<ProjectOptionsDto> GetOptionsAsync(CancellationToken ct = default)
     {
-        var customers = await ProjectCustomersOf(userId)
+        var customers = await Customers
             .AsNoTracking()
             .OrderBy(c => c.Name)
             .Select(c => new CustomerRefDto(c.Id, c.Name))
@@ -130,14 +127,11 @@ public class ProjectManager(ToriiDbContext db, ProjectCategoryManager categories
         return new ProjectOptionsDto(customers, await categories.ListRefsAsync(ct));
     }
 
-    /// <summary>Creates a project for one of the user's customers (403 otherwise).</summary>
+    /// <summary>Creates a project of the tenant, optionally for one of its customers (400 otherwise).</summary>
     public async Task<ProjectDto> CreateAsync(CreateProjectRequest request, long userId, CancellationToken ct = default)
     {
         var name = NormalizeName(request.Name);
-
-        var isMember = await ProjectCustomersOf(userId).AnyAsync(c => c.Id == request.CustomerId, ct);
-        if (!isMember)
-            throw new ForbiddenException("You can only create projects for your own customers with projects enabled.");
+        await EnsureCustomerAsync(request.CustomerId, ct);
         await EnsureCategoryAsync(request.CategoryId, ct);
 
         var project = new Project
@@ -152,31 +146,35 @@ public class ProjectManager(ToriiDbContext db, ProjectCategoryManager categories
                 .ToList(),
         };
         _dbContext.Projects.Add(project);
-        // The project code is generated by PostgreSQL and read back here.
+        // The project code is generated by PostgreSQL (per-tenant trigger) and read back here.
         await _dbContext.SaveChangesAsync(ct);
 
-        return await GetAsync(project.Code, userId, ct);
+        return await GetAsync(project.Code, ct);
     }
 
+    /// <summary>Renames the project, changes its category and its customer (null = none).</summary>
     public async Task<ProjectDto> UpdateAsync(string code, UpdateProjectRequest request, long userId, CancellationToken ct = default)
     {
-        var project = await FindTrackedAsync(code, userId, ct);
+        var project = await FindTrackedAsync(code, ct);
         var name = NormalizeName(request.Name);
         if (project.CategoryId != request.CategoryId)
             await EnsureCategoryAsync(request.CategoryId, ct);
+        if (project.CustomerId != request.CustomerId)
+            await EnsureCustomerAsync(request.CustomerId, ct);
 
         project.Name = name;
         project.CategoryId = request.CategoryId;
+        project.CustomerId = request.CustomerId;
         project.UpdatedAt = DateTime.UtcNow;
         project.UpdatedById = userId;
         await _dbContext.SaveChangesAsync(ct);
 
-        return await GetAsync(code, userId, ct);
+        return await GetAsync(code, ct);
     }
 
     public async Task DeleteAsync(string code, long userId, CancellationToken ct = default)
     {
-        var project = await FindTrackedAsync(code, userId, ct);
+        var project = await FindTrackedAsync(code, ct);
         project.IsDeleted = true;
         project.DeletedAt = DateTime.UtcNow;
         project.DeletedById = userId;
@@ -189,8 +187,18 @@ public class ProjectManager(ToriiDbContext db, ProjectCategoryManager categories
             throw NotFoundException.For("Project category", categoryId);
     }
 
-    private async Task<Project> FindTrackedAsync(string code, long userId, CancellationToken ct)
-        => await QueryVisibleTo(userId).FirstOrDefaultAsync(p => p.Code == code, ct)
+    /// <summary>A linked customer must be a live customer of the tenant (400 otherwise).</summary>
+    private async Task EnsureCustomerAsync(long? customerId, CancellationToken ct)
+    {
+        if (customerId is { } id && !await Customers.AnyAsync(c => c.Id == id, ct))
+            throw new ValidationException(new Dictionary<string, string[]>
+            {
+                ["customerId"] = ["Unknown customer of this organization."],
+            });
+    }
+
+    private async Task<Project> FindTrackedAsync(string code, CancellationToken ct)
+        => await QueryVisible().FirstOrDefaultAsync(p => p.Code == code, ct)
            ?? throw NotFoundException.For("Project", code);
 
     private static readonly Expression<Func<Project, ProjectDto>> ToDto = p => new ProjectDto(
@@ -198,7 +206,7 @@ public class ProjectManager(ToriiDbContext db, ProjectCategoryManager categories
         p.Code,
         p.Name,
         new ProjectCategoryRefDto(p.CategoryId, p.Category.Name),
-        new CustomerRefDto(p.CustomerId, p.Customer.Name),
+        p.Customer == null ? null : new CustomerRefDto(p.Customer.Id, p.Customer.Name),
         new UserRefDto(p.CreatedBy.Id, p.CreatedBy.DisplayName, p.CreatedBy.AvatarUrl),
         p.CreatedAt,
         p.UpdatedAt);

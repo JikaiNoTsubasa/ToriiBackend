@@ -1,0 +1,11 @@
+meta {
+  name: Mark all read (B)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantB}}/notifications/read-all
+  body: none
+  auth: inherit
+}

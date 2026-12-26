@@ -1,0 +1,29 @@
+meta {
+  name: Create task from ticket
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}/tasks
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "title": "Printer down",
+    "description": null,
+    "parentCode": null,
+    "folderId": null,
+    "categoryId": {{taskCategoryId}},
+    "estimatedMinutes": null,
+    "responsibleIds": [],
+    "status": "TODO",
+    "ticketNumber": "{{ticketNumberA}}"
+  }
+}
+
+docs {
+  Links the task to the ticket of tenant A (one live task per ticket and tenant: a second call answers 409).
+}

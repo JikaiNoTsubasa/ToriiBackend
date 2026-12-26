@@ -25,15 +25,17 @@ public class TokenService(Microsoft.Extensions.Options.IOptions<JwtOptions> opti
     {
         var expiresAt = DateTime.UtcNow.AddMinutes(_opt.AccessTokenMinutes);
 
-        var claims = new[]
+        var claims = new List<Claim>
         {
-            new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-            new Claim(JwtRegisteredClaimNames.Email, user.Email),
-            new Claim(ClaimTypes.Name, user.DisplayName),
-            // Enables [Authorize(Roles = "ADMIN")]; same UPPERCASE label as in the database / JSON.
-            new Claim(ClaimTypes.Role, user.Role.ToString().ToUpperInvariant()),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new(JwtRegisteredClaimNames.Email, user.Email),
+            new(ClaimTypes.Name, user.DisplayName),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
         };
+        // Enables [Authorize(Roles = PlatformRoles.SuperAdmin)]. Tenant roles are not in the
+        // token: they are loaded per request with the tenant context.
+        if (user.IsSuperAdmin)
+            claims.Add(new Claim(ClaimTypes.Role, PlatformRoles.SuperAdmin));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_opt.Key));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

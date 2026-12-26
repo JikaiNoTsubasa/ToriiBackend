@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Torii.Api.Models;
+using Torii.Api.Services.Auditing;
 
 namespace Torii.Api.Data.Seeders;
 
@@ -12,8 +13,9 @@ public class AdminSeedOptions
 }
 
 /// <summary>
-/// Creates the first ADMIN account at startup, as long as no admin exists in the database.
-/// Idempotent: does nothing once an admin exists. Without a <c>Seed:Admin</c>
+/// Creates the first super admin account at startup, as long as no super admin exists in the
+/// database. Idempotent: does nothing once one exists. No tenant is seeded: the super admin
+/// creates them from the platform screens. Without a <c>Seed:Admin</c>
 /// configuration, it only logs a warning. The password is never written in code
 /// or in a migration: provide it through user-secrets or an environment variable
 /// (<c>Seed__Admin__Password</c>).
@@ -24,7 +26,7 @@ public class AdminSeeder(ToriiDbContext db, IConfiguration configuration, ILogge
 
     public async Task SeedAsync(CancellationToken ct = default)
     {
-        if (await db.Users.AnyAsync(u => u.Role == UserRole.ADMIN, ct))
+        if (await db.Users.AnyAsync(u => u.IsSuperAdmin, ct))
             return;
 
         var options = configuration.GetSection("Seed:Admin").Get<AdminSeedOptions>() ?? new AdminSeedOptions();
@@ -32,7 +34,7 @@ public class AdminSeeder(ToriiDbContext db, IConfiguration configuration, ILogge
 
         if (email.Length == 0 || options.Password.Length == 0)
         {
-            logger.LogWarning("No admin account in the database and Seed:Admin (Email/Password) is not configured: seed skipped.");
+            logger.LogWarning("No super admin account in the database and Seed:Admin (Email/Password) is not configured: seed skipped.");
             return;
         }
 
@@ -45,7 +47,7 @@ public class AdminSeeder(ToriiDbContext db, IConfiguration configuration, ILogge
         if (await db.Users.AnyAsync(u => u.Email == email, ct))
         {
             // Never silently promote an existing account.
-            logger.LogWarning("A user {Email} already exists without the ADMIN role: seed skipped.", email);
+            logger.LogWarning("A user {Email} already exists without the super admin role: seed skipped.", email);
             return;
         }
 
@@ -54,11 +56,11 @@ public class AdminSeeder(ToriiDbContext db, IConfiguration configuration, ILogge
             Email = email,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(options.Password),
             DisplayName = options.DisplayName.Trim(),
-            Role = UserRole.ADMIN,
+            IsSuperAdmin = true,
         });
         await db.SaveChangesAsync(ct);
 
-        logger.LogInformation("Initial admin account created: {Email}.", email);
+        logger.LogInformation("Initial super admin account created: {Email}.", email);
     }
 }
 
@@ -68,6 +70,7 @@ public static class SeederExtensions
     public static async Task SeedDatabaseAsync(this WebApplication app)
     {
         await using var scope = app.Services.CreateAsyncScope();
+        using var audit = scope.ServiceProvider.GetRequiredService<IAuditContext>().Use(AuditSource.SEED);
         await scope.ServiceProvider.GetRequiredService<AdminSeeder>().SeedAsync();
     }
 }

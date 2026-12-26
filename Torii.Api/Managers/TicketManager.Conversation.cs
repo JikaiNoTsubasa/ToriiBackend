@@ -7,44 +7,46 @@ using Torii.Api.Models;
 namespace Torii.Api.Managers;
 
 /// <summary>
-/// Ticket details and conversations: what a user sees of a ticket depends on their
-/// customers — only the channels one of them takes part in, with their messages, and the
-/// internal threads of their customers (seen by that customer's members only).
+/// Ticket details and conversations: what a user sees of a ticket depends on their parties of
+/// the tenant — only the channels one of them takes part in, with their messages, and the
+/// internal threads of their parties (seen by that party's members only).
 /// </summary>
 public partial class TicketManager
 {
-    /// <summary>A channel is visible to the user when one of their (live) customers takes part in it.</summary>
-    private static Expression<Func<TicketChannel, bool>> VisibleChannel(long userId) => ch =>
-        !ch.IsDeleted && ch.Participants.Any(p =>
-            !p.Customer.IsDeleted && p.Customer.Members.Any(u => u.Id == userId));
+    /// <summary>A channel is visible when one of the user's parties (<paramref name="partyIds"/>) takes part in it.</summary>
+    private static Expression<Func<TicketChannel, bool>> VisibleChannel(List<long> partyIds) => ch =>
+        !ch.IsDeleted && ch.Participants.Any(p => partyIds.Contains(p.PartyId));
 
     /// <summary>
-    /// Ticket details for <paramref name="userId"/>: header + the user's channels, each with
-    /// its participants and messages (oldest first). 404 when the user sees no channel.
+    /// Ticket details for the user: header + the user's channels, each with its participants and
+    /// messages (oldest first). 404 when the user sees no channel.
     /// </summary>
-    public async Task<TicketDetailDto> GetDetailAsync(string number, long userId, CancellationToken ct = default)
+    public async Task<TicketDetailDto> GetDetailAsync(string number, CancellationToken ct = default)
     {
-        var header = await QueryVisibleTo(userId)
-                         .AsNoTracking()
-                         .Where(t => t.Number == number)
-                         .Select(t => new
-                         {
-                             t.Number,
-                             t.Title,
-                             t.Type,
-                             t.Priority,
-                             CreatedBy = t.CreatedBy == null
-                                 ? null
-                                 : new UserRefDto(t.CreatedBy.Id, t.CreatedBy.DisplayName, t.CreatedBy.AvatarUrl),
-                             t.CreatedAt,
-                         })
-                         .FirstOrDefaultAsync(ct)
-                     ?? throw NotFoundException.For("Ticket", number);
+        var ticketId = await FindVisibleIdAsync(number, ct);
+        var partyIds = PartyIds;
+        var userId = UserId;
+
+        var header = await _dbContext.Tickets
+            .AsNoTracking()
+            .Where(t => t.Id == ticketId)
+            .Select(t => new
+            {
+                t.Reference,
+                t.Title,
+                t.Type,
+                t.Priority,
+                CreatedBy = t.CreatedBy == null
+                    ? null
+                    : new UserRefDto(t.CreatedBy.Id, t.CreatedBy.DisplayName, t.CreatedBy.AvatarUrl),
+                t.CreatedAt,
+            })
+            .FirstAsync(ct);
 
         var channels = await _dbContext.TicketChannels
             .AsNoTracking()
-            .Where(ch => ch.TicketNumber == number)
-            .Where(VisibleChannel(userId))
+            .Where(ch => ch.TicketId == ticketId)
+            .Where(VisibleChannel(partyIds))
             .OrderByDescending(ch => ch.IsInternal).ThenBy(ch => ch.Id)
             .Select(ch => new
             {
@@ -53,9 +55,10 @@ public partial class TicketManager
                 ch.Status,
                 ch.StatusChangedAt,
                 Participants = ch.Participants
-                    .OrderBy(p => p.Customer.Name)
+                    .OrderBy(p => p.Party.Name)
                     .Select(p => new ChannelParticipantDto(
-                        p.CustomerId, p.Customer.Name, p.Customer.Members.Any(u => u.Id == userId)))
+                        p.PartyId, p.Party.Name, p.Party.Kind, p.Party.TenantId, p.Party.Tenant.Name,
+                        partyIds.Contains(p.PartyId)))
                     .ToList(),
             })
             .ToListAsync(ct);
@@ -65,7 +68,7 @@ public partial class TicketManager
             .AsNoTracking()
             .Where(m => channelIds.Contains(m.TicketChannelId) && !m.IsDeleted)
             .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)
-            .Select(ToMessage(userId))
+            .Select(ToMessage(userId, partyIds))
             .ToListAsync(ct);
         var messagesByChannel = messages.ToLookup(m => m.ChannelId);
 
@@ -127,13 +130,15 @@ public partial class TicketManager
                 adders.GetValueOrDefault(f.CreatedById) ?? new UserRefDto(f.CreatedById, "Unknown user", ""),
                 f.CreatedAt, f.IsForwarded));
 
-        var ownCustomers = await OwnCustomersOfTicket(number, userId)
-            .OrderBy(c => c.Name)
-            .Select(c => new CustomerRefDto(c.Id, c.Name))
+        var ownParties = await OwnPartiesOfTicket(ticketId)
+            .AsNoTracking()
+            .OrderBy(p => p.Name)
+            .Select(TicketEdgeManager.ToPartyRef)
             .ToListAsync(ct);
 
         return new TicketDetailDto(
-            header.Number,
+            number,
+            header.Reference,
             header.Title,
             header.Type,
             header.Priority,
@@ -150,52 +155,55 @@ public partial class TicketManager
                     activitiesByChannel[ch.Id].ToList(),
                     filesByChannel[ch.Id].ToList()))
                 .ToList(),
-            ownCustomers);
+            ownParties);
     }
 
     /// <summary>
-    /// The user's (live) customers taking part in a live exchange channel of the ticket: the
-    /// customers that may have an internal thread on it.
+    /// The user's parties of the tenant taking part in a live exchange channel of the ticket: the
+    /// parties that may have an internal thread on it.
     /// </summary>
-    private IQueryable<Customer> OwnCustomersOfTicket(string number, long userId)
-        => _dbContext.Customers.Where(c =>
-            !c.IsDeleted &&
-            c.Members.Any(u => u.Id == userId) &&
-            _dbContext.ChannelParticipants.Any(p =>
-                p.CustomerId == c.Id &&
-                p.TicketChannel.TicketNumber == number &&
-                !p.TicketChannel.IsDeleted &&
-                !p.TicketChannel.IsInternal));
+    private IQueryable<Party> OwnPartiesOfTicket(long ticketId)
+    {
+        var partyIds = PartyIds;
+        return _dbContext.Parties.Where(p =>
+            partyIds.Contains(p.Id) &&
+            _dbContext.ChannelParticipants.Any(cp =>
+                cp.PartyId == p.Id &&
+                cp.TicketChannel.TicketId == ticketId &&
+                !cp.TicketChannel.IsDeleted &&
+                !cp.TicketChannel.IsInternal));
+    }
 
     /// <summary>
-    /// Posts in the internal thread of <paramref name="customerId"/> on the ticket, creating the
-    /// thread with this first message when it does not exist yet. Only members of that customer
-    /// see it (and are notified). 404 when the customer takes no part in the ticket or the user
-    /// is not one of its members.
+    /// Posts in the internal thread of <paramref name="partyId"/> on the ticket, creating the
+    /// thread with this first message when it does not exist yet. Only members of that party see
+    /// it (and are notified). 404 when the party takes no part in the ticket or is not one of the
+    /// user's parties.
     /// </summary>
     public async Task<TicketMessageDto> PostInternalMessageAsync(
-        string number, long customerId, PostMessageRequest request, long userId, CancellationToken ct = default)
+        string number, long partyId, PostMessageRequest request, CancellationToken ct = default)
     {
         if (IsBlankHtml(request.Content))
             throw new ValidationException(new Dictionary<string, string[]> { ["content"] = ["Content is required."] });
 
-        if (!await OwnCustomersOfTicket(number, userId).AnyAsync(c => c.Id == customerId, ct))
-            throw NotFoundException.For("Internal thread", $"{number}/{customerId}");
+        var ticketId = await FindVisibleIdAsync(number, ct);
+        if (!await OwnPartiesOfTicket(ticketId).AnyAsync(p => p.Id == partyId, ct))
+            throw NotFoundException.For("Internal thread", $"{number}/{partyId}");
 
         var now = DateTime.UtcNow;
         var channel = await _dbContext.TicketChannels.FirstOrDefaultAsync(ch =>
-            ch.TicketNumber == number && ch.IsInternal && !ch.IsDeleted &&
-            ch.Participants.Any(p => p.CustomerId == customerId), ct);
+            ch.TicketId == ticketId && ch.IsInternal && !ch.IsDeleted &&
+            ch.Participants.Any(p => p.PartyId == partyId), ct);
         if (channel is null)
         {
             channel = new TicketChannel
             {
-                TicketNumber = number,
+                TicketId = ticketId,
                 IsInternal = true,
                 CreatedAt = now,
-                CreatedById = userId,
+                CreatedById = UserId,
                 UpdatedAt = null,
-                Participants = [new ChannelParticipant { CustomerId = customerId }],
+                Participants = [new ChannelParticipant { PartyId = partyId }],
             };
             _dbContext.TicketChannels.Add(channel);
         }
@@ -203,119 +211,119 @@ public partial class TicketManager
         var message = new TicketMessage
         {
             TicketChannel = channel,
-            AuthorId = userId,
+            AuthorId = UserId,
             Content = request.Content,
             CreatedAt = now,
-            CreatedById = userId,
+            CreatedById = UserId,
             UpdatedAt = null,
         };
         _dbContext.TicketMessages.Add(message);
         channel.UpdatedAt = now;
-        channel.UpdatedById = userId;
+        channel.UpdatedById = UserId;
         await _dbContext.SaveChangesAsync(ct);
-        // Recipients = members of the channel's customers: the colleagues only.
-        await notifications.NotifyMessageAsync(number, channel.Id, message.Id, userId, ct);
+        // Recipients = members of the channel's party: the colleagues only.
+        await notifications.NotifyMessageAsync(ticketId, channel.Id, message.Id, UserId, ct);
 
-        return await _dbContext.TicketMessages
-            .AsNoTracking()
-            .Where(m => m.Id == message.Id)
-            .Select(ToMessage(userId))
-            .FirstAsync(ct);
+        return await GetMessageAsync(message.Id, ct);
     }
 
     /// <summary>
-    /// Posts a reply in one channel of the ticket. Only members of a customer of that
-    /// channel can post; otherwise the channel is reported as not found (no leak).
+    /// Posts a reply in one channel of the ticket. Only members of a party of that channel can
+    /// post; otherwise the channel is reported as not found (no leak).
     /// </summary>
     public async Task<TicketMessageDto> PostMessageAsync(
-        string number, long channelId, PostMessageRequest request, long userId, CancellationToken ct = default)
+        string number, long channelId, PostMessageRequest request, CancellationToken ct = default)
     {
         if (IsBlankHtml(request.Content))
             throw new ValidationException(new Dictionary<string, string[]> { ["content"] = ["Content is required."] });
 
-        var channel = await _dbContext.TicketChannels
-                          .Where(ch => ch.Id == channelId && ch.TicketNumber == number)
-                          .Where(VisibleChannel(userId))
-                          .FirstOrDefaultAsync(ct)
-                      ?? throw NotFoundException.For("Ticket channel", $"{number}/{channelId}");
+        var ticketId = await FindVisibleIdAsync(number, ct);
+        var channel = await FindVisibleChannelAsync(ticketId, number, channelId, ct);
 
         var now = DateTime.UtcNow;
         var message = new TicketMessage
         {
             TicketChannelId = channel.Id,
-            AuthorId = userId,
+            AuthorId = UserId,
             Content = request.Content,
             CreatedAt = now,
-            CreatedById = userId,
+            CreatedById = UserId,
             UpdatedAt = null,
         };
         _dbContext.TicketMessages.Add(message);
         channel.UpdatedAt = now;
-        channel.UpdatedById = userId;
+        channel.UpdatedById = UserId;
         await _dbContext.SaveChangesAsync(ct);
-        await notifications.NotifyMessageAsync(number, channel.Id, message.Id, userId, ct);
+        await notifications.NotifyMessageAsync(ticketId, channel.Id, message.Id, UserId, ct);
 
-        return await _dbContext.TicketMessages
-            .AsNoTracking()
-            .Where(m => m.Id == message.Id)
-            .Select(ToMessage(userId))
-            .FirstAsync(ct);
+        return await GetMessageAsync(message.Id, ct);
     }
 
     /// <summary>
-    /// Opens a new channel on an existing ticket, from one of the user's customers (who must
-    /// already see the ticket) to a customer allowed by an active ticket edge, with a first
-    /// message. 409 if a live channel already links these two customers on this ticket.
+    /// Opens a new channel on an existing ticket, from one of the user's parties (who must already
+    /// see the ticket) to a party allowed by an active ticket edge, possibly of another tenant
+    /// (which then gets its number for the ticket), with a first message. 409 if a live channel
+    /// already links these two parties on this ticket.
     /// </summary>
-    public async Task<TicketDetailDto> OpenChannelAsync(
-        string number, OpenChannelRequest request, long userId, CancellationToken ct = default)
+    public async Task<TicketDetailDto> OpenChannelAsync(string number, OpenChannelRequest request, CancellationToken ct = default)
     {
         if (IsBlankHtml(request.Content))
             throw new ValidationException(new Dictionary<string, string[]> { ["content"] = ["Content is required."] });
 
-        if (!await QueryVisibleTo(userId).AnyAsync(t => t.Number == number, ct))
-            throw NotFoundException.For("Ticket", number);
-
-        await EnsureCanSendAsync(request.SourceCustomerId, request.TargetCustomerId, userId, ct);
+        var ticketId = await FindVisibleIdAsync(number, ct);
+        await EnsureCanSendAsync(request.SourcePartyId, request.TargetPartyId, ct);
 
         var alreadyLinked = await _dbContext.TicketChannels.AnyAsync(ch =>
-            ch.TicketNumber == number && !ch.IsDeleted &&
-            ch.Participants.Any(p => p.CustomerId == request.SourceCustomerId) &&
-            ch.Participants.Any(p => p.CustomerId == request.TargetCustomerId), ct);
+            ch.TicketId == ticketId && !ch.IsDeleted &&
+            ch.Participants.Any(p => p.PartyId == request.SourcePartyId) &&
+            ch.Participants.Any(p => p.PartyId == request.TargetPartyId), ct);
         if (alreadyLinked)
-            throw new ConflictException("A channel already links these two customers on this ticket.");
+            throw new ConflictException("A channel already links these two parties on this ticket.");
 
-        var channel = NewChannel(request.SourceCustomerId, request.TargetCustomerId, request.Content, userId);
-        channel.TicketNumber = number;
+        var channel = NewChannel(request.SourcePartyId, request.TargetPartyId, request.Content, UserId);
+        channel.TicketId = ticketId;
         _dbContext.TicketChannels.Add(channel);
+        await InvolveTenantsAsync(ticketId, [request.TargetPartyId], ct);
         await _dbContext.SaveChangesAsync(ct);
-        await notifications.NotifyMessageAsync(number, channel.Id, channel.Messages.Single().Id, userId, ct);
+        await notifications.NotifyMessageAsync(ticketId, channel.Id, channel.Messages.Single().Id, UserId, ct);
 
-        return await GetDetailAsync(number, userId, ct);
+        return await GetDetailAsync(number, ct);
     }
 
-    /// <summary>The user is a member of the source customer and an active edge allows source → target.</summary>
-    private async Task EnsureCanSendAsync(long sourceCustomerId, long targetCustomerId, long userId, CancellationToken ct)
+    /// <summary>The user is a member of the source party (of the tenant) and an active edge allows source → target.</summary>
+    private async Task EnsureCanSendAsync(long sourcePartyId, long targetPartyId, CancellationToken ct)
     {
-        await EnsureMemberAsync(sourceCustomerId, userId, ct);
-
-        if (!await edges.CanSendAsync(sourceCustomerId, targetCustomerId, ct))
-            throw new ForbiddenException("The source customer is not allowed to send tickets to this customer.");
+        EnsureOwnParty(sourcePartyId);
+        if (!await edges.CanSendAsync(sourcePartyId, targetPartyId, ct))
+            throw new ForbiddenException("The source party is not allowed to send tickets to this party.");
     }
 
-    /// <summary>The user is a member of the (live) customer.</summary>
-    private async Task EnsureMemberAsync(long customerId, long userId, CancellationToken ct)
+    /// <summary>The party is one of the user's live parties of the tenant.</summary>
+    private void EnsureOwnParty(long partyId)
     {
-        var isMember = await _dbContext.Customers.AnyAsync(c =>
-            c.Id == customerId && !c.IsDeleted && c.Members.Any(u => u.Id == userId), ct);
-        if (!isMember)
-            throw new ForbiddenException("You are not a member of the source customer.");
+        if (!tenant.PartyIds.Contains(partyId))
+            throw new ForbiddenException("You are not a member of the source party in this organization.");
     }
 
-    /// <summary>New channel between two customers, with the first message authored by the user.</summary>
-    private static TicketChannel NewChannel(long sourceCustomerId, long targetCustomerId, string content, long userId)
+    /// <summary>A live channel of the ticket where one of the user's parties takes part (404 otherwise).</summary>
+    private async Task<TicketChannel> FindVisibleChannelAsync(long ticketId, string number, long channelId, CancellationToken ct)
+        => await _dbContext.TicketChannels
+               .Where(ch => ch.Id == channelId && ch.TicketId == ticketId)
+               .Where(VisibleChannel(PartyIds))
+               .FirstOrDefaultAsync(ct)
+           ?? throw NotFoundException.For("Ticket channel", $"{number}/{channelId}");
+
+    private Task<TicketMessageDto> GetMessageAsync(long messageId, CancellationToken ct)
+        => _dbContext.TicketMessages
+            .AsNoTracking()
+            .Where(m => m.Id == messageId)
+            .Select(ToMessage(UserId, PartyIds))
+            .FirstAsync(ct);
+
+    /// <summary>New channel between two parties, with the first message authored by the user.</summary>
+    private static TicketChannel NewChannel(long sourcePartyId, long targetPartyId, string content, long userId)
     {
-        var channel = NewEmptyChannel(sourceCustomerId, targetCustomerId, userId);
+        var channel = NewEmptyChannel(sourcePartyId, targetPartyId, userId);
         channel.Messages.Add(new TicketMessage
         {
             AuthorId = userId,
@@ -326,8 +334,8 @@ public partial class TicketManager
         return channel;
     }
 
-    /// <summary>New channel between two customers, with its CHANNEL_OPENED activity (no message).</summary>
-    private static TicketChannel NewEmptyChannel(long sourceCustomerId, long targetCustomerId, long userId)
+    /// <summary>New channel between two parties, with its CHANNEL_OPENED activity (no message).</summary>
+    private static TicketChannel NewEmptyChannel(long sourcePartyId, long targetPartyId, long userId)
     {
         var now = DateTime.UtcNow;
         return new TicketChannel
@@ -337,8 +345,8 @@ public partial class TicketManager
             UpdatedAt = null,
             Participants =
             [
-                new ChannelParticipant { CustomerId = sourceCustomerId },
-                new ChannelParticipant { CustomerId = targetCustomerId },
+                new ChannelParticipant { PartyId = sourcePartyId },
+                new ChannelParticipant { PartyId = targetPartyId },
             ],
             Activities =
             [
@@ -348,20 +356,20 @@ public partial class TicketManager
     }
 
     /// <summary>
-    /// Message projection for <paramref name="userId"/>: the author's customer in the channel,
-    /// and whether the author is on the user's side (one of the user's own customers).
+    /// Message projection for the user: the author's party in the channel, and whether the author
+    /// is on the user's side (a member of one of the user's own parties in that channel).
     /// </summary>
-    private static Expression<Func<TicketMessage, TicketMessageDto>> ToMessage(long userId) => m => new TicketMessageDto(
+    private static Expression<Func<TicketMessage, TicketMessageDto>> ToMessage(long userId, List<long> partyIds) => m => new TicketMessageDto(
         m.Id,
         m.TicketChannelId,
         new UserRefDto(m.Author.Id, m.Author.DisplayName, m.Author.AvatarUrl),
         m.TicketChannel.Participants
-            .Where(p => p.Customer.Members.Any(u => u.Id == m.AuthorId))
-            .Select(p => p.Customer.Name)
+            .Where(p => p.Party.Members.Any(u => u.Id == m.AuthorId))
+            .Select(p => p.Party.Name)
             .FirstOrDefault(),
         m.AuthorId == userId,
         m.TicketChannel.Participants.Any(p =>
-            p.Customer.Members.Any(u => u.Id == userId) && p.Customer.Members.Any(u => u.Id == m.AuthorId)),
+            partyIds.Contains(p.PartyId) && p.Party.Members.Any(u => u.Id == m.AuthorId)),
         m.Content,
         m.CreatedAt,
         m.ForwardedFrom == null
@@ -370,8 +378,8 @@ public partial class TicketManager
                 m.ForwardedFrom.Id,
                 new UserRefDto(m.ForwardedFrom.Author.Id, m.ForwardedFrom.Author.DisplayName, m.ForwardedFrom.Author.AvatarUrl),
                 m.ForwardedFrom.TicketChannel.Participants
-                    .Where(p => p.Customer.Members.Any(u => u.Id == m.ForwardedFrom.AuthorId))
-                    .Select(p => p.Customer.Name)
+                    .Where(p => p.Party.Members.Any(u => u.Id == m.ForwardedFrom.AuthorId))
+                    .Select(p => p.Party.Name)
                     .FirstOrDefault(),
                 m.ForwardedFrom.Content,
                 m.ForwardedFrom.CreatedAt));

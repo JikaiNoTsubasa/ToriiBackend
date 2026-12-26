@@ -1,0 +1,11 @@
+meta {
+  name: Filter audit log
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/platform/audit-logs?tenantId={{tenantAId}}&action=CREATED&action=DELETED&page=1&pageSize=50
+  body: none
+  auth: inherit
+}

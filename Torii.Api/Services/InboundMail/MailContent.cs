@@ -142,7 +142,10 @@ public static partial class MailContent
 
     // ---------------------------------------------------------------- ticket references
 
-    /// <summary>Ticket number tagged in the subject, e.g. "Re: [TI000123] Printer down".</summary>
+    /// <summary>
+    /// Ticket tagged in the subject: a tenant number ("Re: [T26000123] Printer down") or a global
+    /// reference ("[TK26-7K4P-9QXM]", R28), uppercased; the caller tells them apart (TK prefix).
+    /// </summary>
     public static string? TicketTag(string? subject)
     {
         var match = subject is null ? null : TicketTagRegex().Match(subject);
@@ -256,7 +259,7 @@ public static partial class MailContent
     private static bool IsBlankHtml(string html)
         => string.IsNullOrWhiteSpace(WebUtility.HtmlDecode(HtmlTagRegex().Replace(html, " ")));
 
-    [GeneratedRegex(@"\[(TI\d{6,})\]", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\[(T\d{8,}|TK\d{2}-?[0-9A-Z]{4}-?[0-9A-Z]{4})\]", RegexOptions.IgnoreCase)]
     private static partial Regex TicketTagRegex();
 
     [GeneratedRegex(@"^(\s*(re|fw|fwd|tr|aw|wg|sv|antw)\s*(\[\d+\])?\s*:\s*)+", RegexOptions.IgnoreCase)]

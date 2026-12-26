@@ -1,0 +1,11 @@
+meta {
+  name: List comments
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}/tasks/{{taskCode}}/comments
+  body: none
+  auth: inherit
+}

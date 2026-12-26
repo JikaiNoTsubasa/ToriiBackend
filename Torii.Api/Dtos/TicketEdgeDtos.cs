@@ -2,22 +2,21 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Torii.Api.Dtos;
 
-/// <summary>Ticket routing rule: the source customer may send tickets to the target customer.</summary>
+/// <summary>
+/// Ticket routing rule: the source party may send tickets to the target party.
+/// <see cref="IsCrossTenant"/>: the parties belong to different tenants (managed by super admins).
+/// </summary>
 public record TicketEdgeDto(
     long Id,
-    long SourceCustomerId,
-    string SourceCustomerName,
-    long TargetCustomerId,
-    string TargetCustomerName,
+    PartyRefDto Source,
+    PartyRefDto Target,
+    bool IsCrossTenant,
     bool IsActive,
     DateTime CreatedAt,
     DateTime? UpdatedAt);
 
 public record TicketEdgeCreateRequest(
-    [Range(1, long.MaxValue)] long SourceCustomerId,
-    [Range(1, long.MaxValue)] long TargetCustomerId);
+    [Range(1, long.MaxValue)] long SourcePartyId,
+    [Range(1, long.MaxValue)] long TargetPartyId);
 
-public record TicketEdgeUpdateRequest(
-    [Range(1, long.MaxValue)] long SourceCustomerId,
-    [Range(1, long.MaxValue)] long TargetCustomerId,
-    bool IsActive);
+public record TicketEdgeUpdateRequest(bool IsActive);

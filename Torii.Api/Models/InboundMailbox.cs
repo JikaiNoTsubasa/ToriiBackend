@@ -28,10 +28,11 @@ public enum MailAuthMethod
 
 /// <summary>
 /// IMAP mailbox read periodically by <c>InboundEmailWorker</c>: each unread email from a known
-/// user becomes a ticket to <see cref="TargetCustomer"/> (or a reply when it refers to an existing
-/// ticket). Edited by administrators; <see cref="Entity.IsActive"/> turns the polling on and off.
+/// user becomes a ticket to <see cref="TargetParty"/> (or a reply when it refers to an existing
+/// ticket). Belongs to a tenant, edited by its tenant admins; <see cref="Entity.IsActive"/> turns
+/// the polling on and off.
 /// </summary>
-public class InboundMailbox : Entity
+public class InboundMailbox : TenantEntity
 {
     /// <summary>Label shown in the admin screens.</summary>
     public string Name { get; set; } = null!;
@@ -51,7 +52,7 @@ public class InboundMailbox : Entity
     public string? ProtectedSecret { get; set; }
 
     /// <summary>Microsoft 365 only: directory (tenant) id.</summary>
-    public string? TenantId { get; set; }
+    public string? MicrosoftTenantId { get; set; }
 
     /// <summary>Microsoft 365 only: application (client) id.</summary>
     public string? ClientId { get; set; }
@@ -62,16 +63,16 @@ public class InboundMailbox : Entity
     /// <summary>Folder processed emails are moved to; null keeps them in place (marked read).</summary>
     public string? ProcessedFolder { get; set; }
 
-    /// <summary>Customer receiving the tickets created from this mailbox.</summary>
-    public long TargetCustomerId { get; set; }
-    public Customer TargetCustomer { get; set; } = null!;
+    /// <summary>Party of the mailbox's tenant (usually a team) receiving the tickets created from it.</summary>
+    public long TargetPartyId { get; set; }
+    public Party TargetParty { get; set; } = null!;
 
     /// <summary>
-    /// Source customer used when the sender belongs to several customers allowed to send to the
+    /// Source party used when the sender belongs to several parties allowed to send to the
     /// target; without it such an email is rejected as ambiguous.
     /// </summary>
-    public long? DefaultSourceCustomerId { get; set; }
-    public Customer? DefaultSourceCustomer { get; set; }
+    public long? DefaultSourcePartyId { get; set; }
+    public Party? DefaultSourceParty { get; set; }
 
     public TicketType DefaultType { get; set; } = TicketType.REQUEST;
     public TicketPriority DefaultPriority { get; set; } = TicketPriority.MEDIUM;

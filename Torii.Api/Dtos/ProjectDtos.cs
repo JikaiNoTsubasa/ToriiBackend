@@ -12,13 +12,13 @@ public record ProjectCategoryUpsertRequest(
 /// <summary>Minimal project category reference (id + name).</summary>
 public record ProjectCategoryRefDto(long Id, string Name);
 
-/// <summary>Project as listed / shown to the members of its customer.</summary>
+/// <summary>Project of a tenant, as listed / shown to its staff (<see cref="Customer"/> = optional linked customer).</summary>
 public record ProjectDto(
     long Id,
     string Code,
     string Name,
     ProjectCategoryRefDto Category,
-    CustomerRefDto Customer,
+    CustomerRefDto? Customer,
     UserRefDto CreatedBy,
     DateTime CreatedAt,
     DateTime? UpdatedAt);
@@ -52,21 +52,19 @@ public enum ProjectSortField
 }
 
 /// <summary>
-/// Choices of the project form: the signed-in user's customers (a project is created for one
-/// of them) and the live categories.
+/// Choices of the project form: the customers of the tenant (a project may be linked to one) and
+/// the live categories of the tenant.
 /// </summary>
 public record ProjectOptionsDto(IReadOnlyList<CustomerRefDto> Customers, IReadOnlyList<ProjectCategoryRefDto> Categories);
 
-/// <summary>Project creation for <see cref="CustomerId"/> (a customer of the signed-in user).</summary>
+/// <summary>Project creation, optionally linked to <see cref="CustomerId"/> (a customer of the tenant).</summary>
 public record CreateProjectRequest(
     [Required, MaxLength(200)] string Name,
     [Range(1, long.MaxValue)] long CategoryId,
-    [Range(1, long.MaxValue)] long CustomerId);
+    long? CustomerId = null);
 
-/// <summary>Project update (the customer cannot change).</summary>
+/// <summary>Project update; <see cref="CustomerId"/> null unlinks the customer.</summary>
 public record UpdateProjectRequest(
     [Required, MaxLength(200)] string Name,
-    [Range(1, long.MaxValue)] long CategoryId);
-
-/// <summary>Whether the Projects feature is enabled for the user (one of their customers has the flag).</summary>
-public record ProjectAccessDto(bool Enabled);
+    [Range(1, long.MaxValue)] long CategoryId,
+    long? CustomerId = null);

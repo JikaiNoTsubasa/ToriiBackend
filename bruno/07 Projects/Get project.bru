@@ -1,0 +1,11 @@
+meta {
+  name: Get project
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}
+  body: none
+  auth: inherit
+}

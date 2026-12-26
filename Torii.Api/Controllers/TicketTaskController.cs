@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Torii.Api.Dtos;
 using Torii.Api.Managers;
+using Torii.Api.Models;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Controllers;
 
@@ -10,11 +12,12 @@ namespace Torii.Api.Controllers;
 /// and a <c>ticketNumber</c>.
 /// </summary>
 [Authorize]
-[Route("api/tickets/{number}/task")]
+[RequireFeature(Feature.TICKETS)]
+[Route("api/t/{tenant}/tickets/{number}/task")]
 public class TicketTaskController(TaskManager tasks) : ToriController
 {
     /// <summary>The linked task (when visible), or the projects where one can be created.</summary>
     [HttpGet]
     public async Task<ActionResult<TicketTaskLinkDto>> Get(string number, CancellationToken ct)
-        => Ok(await tasks.GetTicketLinkAsync(number, CurrentUserId, ct));
+        => Ok(await tasks.GetTicketLinkAsync(number, ct));
 }

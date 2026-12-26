@@ -1,0 +1,15 @@
+meta {
+  name: Find by reference (A)
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/tickets/by-reference/{{ticketReference}}
+  body: none
+  auth: inherit
+}
+
+script:post-response {
+  if (res.status === 200) bru.setVar("ticketNumberA", res.body.number);
+}

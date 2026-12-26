@@ -1,0 +1,11 @@
+meta {
+  name: Get user
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{baseUrl}}/api/platform/users/{{userId}}
+  body: none
+  auth: inherit
+}

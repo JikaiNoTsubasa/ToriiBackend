@@ -9,15 +9,18 @@ using Torii.Api.Exceptions;
 using Torii.Api.Models;
 using Torii.Api.Services;
 using Torii.Api.Services.InboundMail;
+using Torii.Api.Services.Tenancy;
 
 namespace Torii.Api.Managers;
 
 /// <summary>
-/// Inbound mailboxes (emails → tickets), edited by administrators: settings, connection test,
+/// Inbound mailboxes (emails → tickets) of the tenant context (tenant-filtered by EF), edited by
+/// its tenant admins: settings, connection test,
 /// immediate poll, log of the emails read, retry and raw download. Deletion is a soft delete.
 /// </summary>
 public class InboundMailboxManager(
     ToriiDbContext db,
+    ITenantContext tenant,
     TicketEdgeManager edges,
     MailSecretProtector secrets,
     ImapConnector connector,
@@ -191,7 +194,7 @@ public class InboundMailboxManager(
         var username = request.Username.Trim();
         var folder = request.Folder.Trim();
         var processedFolder = string.IsNullOrWhiteSpace(request.ProcessedFolder) ? null : request.ProcessedFolder.Trim();
-        var tenantId = string.IsNullOrWhiteSpace(request.TenantId) ? null : request.TenantId.Trim();
+        var microsoftTenantId = string.IsNullOrWhiteSpace(request.MicrosoftTenantId) ? null : request.MicrosoftTenantId.Trim();
         var clientId = string.IsNullOrWhiteSpace(request.ClientId) ? null : request.ClientId.Trim();
         var secret = string.IsNullOrEmpty(request.Secret) ? null : request.Secret;
 
@@ -205,23 +208,24 @@ public class InboundMailboxManager(
             errors["secret"] = [request.AuthMethod == MailAuthMethod.MICROSOFT_OAUTH2 ? "Client secret is required." : "Password is required."];
         if (request.AuthMethod == MailAuthMethod.MICROSOFT_OAUTH2)
         {
-            if (tenantId is null) errors["tenantId"] = ["Required for Microsoft 365."];
+            if (microsoftTenantId is null) errors["microsoftTenantId"] = ["Required for Microsoft 365."];
             if (clientId is null) errors["clientId"] = ["Required for Microsoft 365."];
         }
 
-        var customerIds = new[] { request.TargetCustomerId, request.DefaultSourceCustomerId ?? 0 };
-        var liveCustomers = await _dbContext.Customers
-            .Where(c => customerIds.Contains(c.Id) && !c.IsDeleted)
-            .Select(c => c.Id)
+        // R36: the target is a party of this tenant; the default source any party with an edge to it.
+        var partyIds = new[] { request.TargetPartyId, request.DefaultSourcePartyId ?? 0 };
+        var liveParties = await _dbContext.Parties
+            .Where(p => partyIds.Contains(p.Id) && !p.IsDeleted)
+            .Select(p => new { p.Id, p.TenantId })
             .ToListAsync(ct);
-        if (!liveCustomers.Contains(request.TargetCustomerId))
-            errors["targetCustomerId"] = ["Unknown customer."];
-        if (request.DefaultSourceCustomerId is { } sourceId)
+        if (!liveParties.Any(p => p.Id == request.TargetPartyId && p.TenantId == tenant.TenantId))
+            errors["targetPartyId"] = ["Unknown team or customer of this organization."];
+        if (request.DefaultSourcePartyId is { } sourceId)
         {
-            if (!liveCustomers.Contains(sourceId))
-                errors["defaultSourceCustomerId"] = ["Unknown customer."];
-            else if (!await edges.CanSendAsync(sourceId, request.TargetCustomerId, ct))
-                errors["defaultSourceCustomerId"] = ["No active ticket edge from this customer to the target customer."];
+            if (liveParties.All(p => p.Id != sourceId))
+                errors["defaultSourcePartyId"] = ["Unknown team or customer."];
+            else if (!await edges.CanSendAsync(sourceId, request.TargetPartyId, ct))
+                errors["defaultSourcePartyId"] = ["No active ticket edge from this party to the target."];
         }
 
         if (errors.Count > 0)
@@ -236,12 +240,12 @@ public class InboundMailboxManager(
         mailbox.Username = username;
         if (secret is not null)
             mailbox.ProtectedSecret = secrets.Protect(secret);
-        mailbox.TenantId = request.AuthMethod == MailAuthMethod.MICROSOFT_OAUTH2 ? tenantId : null;
+        mailbox.MicrosoftTenantId = request.AuthMethod == MailAuthMethod.MICROSOFT_OAUTH2 ? microsoftTenantId : null;
         mailbox.ClientId = request.AuthMethod == MailAuthMethod.MICROSOFT_OAUTH2 ? clientId : null;
         mailbox.Folder = folder;
         mailbox.ProcessedFolder = processedFolder;
-        mailbox.TargetCustomerId = request.TargetCustomerId;
-        mailbox.DefaultSourceCustomerId = request.DefaultSourceCustomerId;
+        mailbox.TargetPartyId = request.TargetPartyId;
+        mailbox.DefaultSourcePartyId = request.DefaultSourcePartyId;
         mailbox.DefaultType = request.DefaultType;
         mailbox.DefaultPriority = request.DefaultPriority;
         mailbox.PollIntervalMinutes = request.PollIntervalMinutes;
@@ -258,12 +262,14 @@ public class InboundMailboxManager(
         m.AuthMethod,
         m.Username,
         m.ProtectedSecret != null,
-        m.TenantId,
+        m.MicrosoftTenantId,
         m.ClientId,
         m.Folder,
         m.ProcessedFolder,
-        new CustomerRefDto(m.TargetCustomer.Id, m.TargetCustomer.Name),
-        m.DefaultSourceCustomer == null ? null : new CustomerRefDto(m.DefaultSourceCustomer.Id, m.DefaultSourceCustomer.Name),
+        new PartyRefDto(m.TargetParty.Id, m.TargetParty.Name, m.TargetParty.Kind, m.TargetParty.TenantId, m.TargetParty.Tenant.Name),
+        m.DefaultSourceParty == null
+            ? null
+            : new PartyRefDto(m.DefaultSourceParty.Id, m.DefaultSourceParty.Name, m.DefaultSourceParty.Kind, m.DefaultSourceParty.TenantId, m.DefaultSourceParty.Tenant.Name),
         m.DefaultType,
         m.DefaultPriority,
         m.PollIntervalMinutes,
@@ -289,5 +295,5 @@ public class InboundMailboxManager(
         e.Attempts,
         e.RawSize,
         e.Author == null ? null : new UserRefDto(e.Author.Id, e.Author.DisplayName, e.Author.AvatarUrl),
-        e.TicketNumber);
+        e.Ticket == null ? null : e.Ticket.TenantTickets.Where(tt => tt.TenantId == e.TenantId).Select(tt => tt.Number).FirstOrDefault());
 }

@@ -37,9 +37,12 @@ public enum TaskActivityType
 /// Immutable event of a task's history (who did what, when), written in the same transaction
 /// as the change. Only the fields relevant to <see cref="Type"/> are set.
 /// </summary>
-public class TaskActivity
+public class TaskActivity : ITenantOwned
 {
     public long Id { get; set; }
+
+    /// <summary>Tenant of the task (denormalized so the tenant query filter applies).</summary>
+    public long TenantId { get; set; }
 
     public long ProjectTaskId { get; set; }
     public ProjectTask ProjectTask { get; set; } = null!;

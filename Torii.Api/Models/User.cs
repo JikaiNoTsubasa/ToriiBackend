@@ -24,8 +24,11 @@ public class User: Entity
     public static string? NormalizePosition(string? position)
         => string.IsNullOrWhiteSpace(position) ? null : position.Trim();
 
-    /// <summary>Application role; accounts created through /register are USER.</summary>
-    public UserRole Role { get; set; } = UserRole.USER;
+    /// <summary>
+    /// Platform role, above the tenants (carried in the JWT as <see cref="PlatformRoles.SuperAdmin"/>).
+    /// Roles inside a tenant are held by <see cref="TenantMember"/>.
+    /// </summary>
+    public bool IsSuperAdmin { get; set; }
 
     /// <summary>
     /// Approval state; accounts created through /register start PENDING (and disabled) until an
@@ -36,8 +39,11 @@ public class User: Entity
     /// <summary>Refresh tokens issued to this user.</summary>
     public ICollection<RefreshToken> RefreshTokens { get; set; } = [];
 
-    /// <summary>Customers the user is a member of (N-N through CustomerMembers).</summary>
-    public ICollection<Customer> Customers { get; set; } = [];
+    /// <summary>Parties (teams / customers, of any tenant) the user is a member of (N-N through PartyMembers).</summary>
+    public ICollection<Party> Parties { get; set; } = [];
+
+    /// <summary>Tenants the user works for (staff memberships).</summary>
+    public ICollection<TenantMember> TenantMemberships { get; set; } = [];
 
     /// <summary>Generic avatar used until the user uploads their own.</summary>
     public const string DefaultAvatarUrl = "https://www.gravatar.com/avatar/?d=mp&s=64";
@@ -52,12 +58,6 @@ public class User: Entity
     public string? AvatarStorageKey { get; set; }
     public string? AvatarContentType { get; set; }
 
-    /// <summary>How the user signs in: email + password, or an external provider (Singpass).</summary>
+    /// <summary>How the user signs in: email + password, or an external provider.</summary>
     public AccountType AccountType { get; set; } = AccountType.APPLICATION;
-
-    /// <summary>
-    /// Singpass <c>sub</c> (user UUID) of a SINGPASS account (unique); cleared when the account
-    /// is deleted, so the person can request a new one.
-    /// </summary>
-    public string? SingpassSubject { get; set; }
 }

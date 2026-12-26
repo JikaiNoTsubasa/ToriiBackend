@@ -1,0 +1,19 @@
+meta {
+  name: Ticket details (A)
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/tickets/{{ticketNumberA}}
+  body: none
+  auth: inherit
+}
+
+script:post-response {
+  const channel = (res.body.channels || []).find(c => !c.isInternal);
+  if (channel) {
+    bru.setVar("channelId", channel.id);
+    if (channel.messages.length > 0) bru.setVar("messageId", channel.messages[0].id);
+  }
+}

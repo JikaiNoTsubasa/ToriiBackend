@@ -1,0 +1,17 @@
+meta {
+  name: Change task status
+  type: http
+  seq: 15
+}
+
+put {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}/tasks/{{taskCode}}/status
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "status": "IN_PROGRESS"
+  }
+}

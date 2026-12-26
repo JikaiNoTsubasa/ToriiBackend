@@ -14,12 +14,12 @@ public record InboundMailboxDto(
     MailAuthMethod AuthMethod,
     string Username,
     bool HasSecret,
-    string? TenantId,
+    string? MicrosoftTenantId,
     string? ClientId,
     string Folder,
     string? ProcessedFolder,
-    CustomerRefDto TargetCustomer,
-    CustomerRefDto? DefaultSourceCustomer,
+    PartyRefDto TargetParty,
+    PartyRefDto? DefaultSourceParty,
     TicketType DefaultType,
     TicketPriority DefaultPriority,
     int PollIntervalMinutes,
@@ -43,12 +43,12 @@ public record InboundMailboxRequest(
     MailAuthMethod AuthMethod,
     [Required, MaxLength(256)] string Username,
     [MaxLength(1024)] string? Secret,
-    [MaxLength(64)] string? TenantId,
+    [MaxLength(64)] string? MicrosoftTenantId,
     [MaxLength(64)] string? ClientId,
     [Required, MaxLength(255)] string Folder,
     [MaxLength(255)] string? ProcessedFolder,
-    [Range(1, long.MaxValue)] long TargetCustomerId,
-    long? DefaultSourceCustomerId,
+    [Range(1, long.MaxValue)] long TargetPartyId,
+    long? DefaultSourcePartyId,
     TicketType DefaultType = TicketType.REQUEST,
     TicketPriority DefaultPriority = TicketPriority.MEDIUM,
     [Range(1, 1440)] int PollIntervalMinutes = 5,
@@ -60,7 +60,7 @@ public record InboundMailboxTestResultDto(string Folder, int MessageCount, int U
 /// <summary>Outcome of one poll of a mailbox (<see cref="Error"/>: the connection / folder failed).</summary>
 public record InboundPollResultDto(int Read, int TicketsCreated, int RepliesAdded, int Rejected, int Failed, string? Error);
 
-/// <summary>An email read from a mailbox (admin log).</summary>
+/// <summary>An email read from a mailbox (admin log); <see cref="TicketNumber"/> = the tenant's number.</summary>
 public record InboundEmailDto(
     long Id,
     long MailboxId,

@@ -1,0 +1,11 @@
+meta {
+  name: List time entries
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects/{{projectCode}}/tasks/{{taskCode}}/time-entries
+  body: none
+  auth: inherit
+}

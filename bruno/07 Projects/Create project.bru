@@ -1,0 +1,23 @@
+meta {
+  name: Create project
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/t/{{tenantA}}/projects
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Printer fleet",
+    "categoryId": {{projectCategoryId}},
+    "customerId": {{customerId}}
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar("projectCode", res.body.code);
+}

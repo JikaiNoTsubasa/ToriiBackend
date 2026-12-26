@@ -1,0 +1,15 @@
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  Torii API (multi-tenant). Select the "local" environment, set the secret adminPassword
+  (the Seed:Admin password), run "01 Auth / Login", then the folders in order: they form one
+  scenario (two tenants, a cross-tenant ticket, a project) and store the ids they create.
+  Re-running "03 Platform / Create tenant" answers 409 once the tenants exist: "List tenants"
+  recovers their ids.
+}

@@ -29,7 +29,7 @@ public sealed class ImapConnector(MailSecretProtector secrets, MicrosoftTokenCli
 
             if (mailbox.AuthMethod == MailAuthMethod.MICROSOFT_OAUTH2)
             {
-                var token = await microsoft.GetImapTokenAsync(mailbox.TenantId!, mailbox.ClientId!, secret, ct);
+                var token = await microsoft.GetImapTokenAsync(mailbox.MicrosoftTenantId!, mailbox.ClientId!, secret, ct);
                 await client.AuthenticateAsync(new SaslMechanismOAuth2(mailbox.Username, token), ct);
             }
             else

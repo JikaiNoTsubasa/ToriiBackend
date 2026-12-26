@@ -1,0 +1,17 @@
+meta {
+  name: Change channel status (A)
+  type: http
+  seq: 9
+}
+
+put {
+  url: {{baseUrl}}/api/t/{{tenantA}}/tickets/{{ticketNumberA}}/channels/{{channelId}}/status
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "status": "IN_PROGRESS"
+  }
+}
