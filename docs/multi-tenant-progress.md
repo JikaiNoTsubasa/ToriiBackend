@@ -196,6 +196,7 @@ after `TenantProjects`; a squash only needs `next_tenant_value()` and the three 
 | 2–3 | `20261224135126_AddPartiesAndSharedTickets` | Prepared, **not applied** — **clears the business data** |
 | 4 | `20261224140128_TenantProjects` | Prepared — clears projects and project categories |
 | 5 | `20261224163054_AddAuditLog` | Prepared, **not applied** — table `AuditLogs` + append-only trigger `TR_AuditLogs_AppendOnly` (function `audit_logs_append_only()`) |
+| fix | `20261226091418_ConvertSingpassAccounts` | Prepared, **not applied** — data only: users left with `AccountType = 'SINGPASS'` (removed enum value, reading them threw a 500 on the deleted accounts list) become `APPLICATION`; a super admin sets their password |
 
 ### Phase 1 (`AddTenancy`)
 

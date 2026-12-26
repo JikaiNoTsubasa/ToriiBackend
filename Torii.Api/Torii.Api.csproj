@@ -20,6 +20,9 @@
     <PackageReference Include="Microsoft.OpenApi" Version="2.10.0" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.2" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.0" />
+    <!-- Pinned above the 11.0.0 pulled by Serilog (Microsoft.Extensions.DependencyModel): DoS fixes
+         GHSA-jhxf-6qff-p2jg / GHSA-mr7c-36pq-2g89. Remove once Serilog brings a patched version. -->
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
   </ItemGroup>
 
 </Project>
